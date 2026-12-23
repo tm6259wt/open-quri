@@ -109,6 +109,19 @@ class TestCheckSettingsScript:
         assert "LLM_PROVIDER" in out
         assert "'openai', 'gemini' or 'omlx'" in out
 
+    def test_INDEX_DB_PATHが空なら既定の索引で成功する(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _write_env(
+            tmp_path,
+            "OPENAI_API_KEY=sk-fake\nANSWER_AGENT_MODEL_NAME=gpt-5.4\nINDEX_DB_PATH=\n",
+        )
+
+        exit_code = main()
+
+        assert exit_code == 0
+        assert capsys.readouterr().out.strip() == "openai"
+
 
 class TestCustomIndexPath:
     def test_oMLXで指定した索引だけが存在すれば成功する(

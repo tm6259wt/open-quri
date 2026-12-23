@@ -2,10 +2,13 @@
 
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 # チャット応答と質問の埋め込みに使う API の提供元。索引を作るときにも同じ値を使う
 LlmProviderName = Literal["openai", "gemini", "omlx"]
+
+_DEFAULT_INDEX_DB_PATH = "data/index.sqlite"
 
 
 class AgentSettings(BaseSettings):
@@ -17,7 +20,7 @@ class AgentSettings(BaseSettings):
     omlx_base_url: str = ""
     omlx_api_key: str = ""
     answer_agent_model_name: str = ""
-    index_db_path: str = "data/index.sqlite"
+    index_db_path: str = _DEFAULT_INDEX_DB_PATH
     chat_db_path: str = "data/chat.sqlite"
     materials_dir: str = "data/materials"
     public_base_url: str = "http://localhost:8001"
@@ -27,6 +30,12 @@ class AgentSettings(BaseSettings):
     quri_trace_file: str = "data/traces.jsonl"
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+
+    @field_validator("index_db_path")
+    @classmethod
+    def _use_default_index_when_empty(cls, value: str) -> str:
+        """.env に空の行が残っていても、未設定と同じく既定の索引を使う"""
+        return value or _DEFAULT_INDEX_DB_PATH
 
     def require_api_key(self) -> str:
         """LLM_PROVIDER に対応する API キーを返す。
