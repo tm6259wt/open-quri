@@ -38,6 +38,7 @@ from src.presentation.streaming.chat import router as chat_router
 _EXAMPLE_MODEL_NAMES: dict[LlmProviderName, str] = {
     "openai": "gpt-5.6-luna",
     "gemini": "gemini-3.5-flash-lite（Gemini API の無料枠で使える）",
+    "omlx": "Muse-Glimmer-1.5-30B-MLX-4bit",
 }
 
 
@@ -48,6 +49,8 @@ def validate_settings(settings: AgentSettings) -> None:
         RuntimeError: 必須設定が未設定の場合
     """
     settings.require_api_key()
+    if settings.llm_provider == "omlx":
+        settings.require_omlx_base_url()
     if not settings.answer_agent_model_name:
         raise RuntimeError(
             "ANSWER_AGENT_MODEL_NAME が設定されていません。\n"
@@ -86,7 +89,7 @@ def create_app(
             settings.llm_provider から生成。chat_engine を注入したときは使わない。
 
     Raises:
-        RuntimeError: LLM_PROVIDER に対応する API キー / ANSWER_AGENT_MODEL_NAME が未設定
+        RuntimeError: 提供元の必須設定または ANSWER_AGENT_MODEL_NAME が未設定
         IndexNotFoundError: index.sqlite が見つからない
         IndexEmbeddingModelMismatchError: 索引の埋め込みモデルが LLM_PROVIDER の埋め込みと違う
     """

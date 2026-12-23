@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic_settings import BaseSettings
 
 # チャット応答と質問の埋め込みに使う API の提供元。索引を作るときにも同じ値を使う
-LlmProviderName = Literal["openai", "gemini"]
+LlmProviderName = Literal["openai", "gemini", "omlx"]
 
 
 class AgentSettings(BaseSettings):
@@ -14,6 +14,8 @@ class AgentSettings(BaseSettings):
     llm_provider: LlmProviderName = "openai"
     openai_api_key: str = ""
     gemini_api_key: str = ""
+    omlx_base_url: str = ""
+    omlx_api_key: str = ""
     answer_agent_model_name: str = ""
     index_db_path: str = "data/index.sqlite"
     chat_db_path: str = "data/chat.sqlite"
@@ -37,6 +39,8 @@ class AgentSettings(BaseSettings):
                 api_key, env_name, placeholder = self.openai_api_key, "OPENAI_API_KEY", "openai"
             case "gemini":
                 api_key, env_name, placeholder = self.gemini_api_key, "GEMINI_API_KEY", "gemini"
+            case "omlx":
+                api_key, env_name, placeholder = self.omlx_api_key, "OMLX_API_KEY", "omlx"
         if not api_key:
             raise RuntimeError(
                 f"{env_name} が設定されていません（LLM_PROVIDER={self.llm_provider}）。\n"
@@ -44,3 +48,13 @@ class AgentSettings(BaseSettings):
                 f"  {env_name}=<your-{placeholder}-api-key>"
             )
         return api_key
+
+    def require_omlx_base_url(self) -> str:
+        """oMLX の接続先が未設定なら、SDK の既定の接続先を使わずに止める。"""
+        if not self.omlx_base_url:
+            raise RuntimeError(
+                "OMLX_BASE_URL が設定されていません（LLM_PROVIDER=omlx）。\n"
+                ".env ファイルに接続先を設定してください。例:\n"
+                "  OMLX_BASE_URL=http://host.docker.internal:18080/v1"
+            )
+        return self.omlx_base_url
