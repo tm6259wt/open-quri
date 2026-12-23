@@ -11,10 +11,11 @@ RAG チャットを、単体で動く形で提供します。
 
 - [uv](https://docs.astral.sh/uv/) 0.12.10 以降（`pnpm dev` の事前チェックは `uv run --no-build` で動かす。古い uv では
   チェックが失敗して MSW モックモードで起動するので、`uv self update` で更新する）
-- 次のどちらかの API キー（チャット応答とクエリ埋め込みに使用。各自で用意）
+- チャット応答とクエリ埋め込みに使う提供元を 1 つ選ぶ
   - OpenAI API キー（`LLM_PROVIDER=openai`。既定）
   - Gemini API キー（`LLM_PROVIDER=gemini`。[Google AI Studio](https://aistudio.google.com/apikey) の無料枠でよい。
     [Gemini（無料枠）で動かす](#gemini無料枠で動かす)を参照）
+  - [oMLX（ローカル）](#omlxローカルで動かす) の接続先と API キー（`LLM_PROVIDER=omlx`）
 
 ## セットアップ
 
@@ -29,9 +30,11 @@ uv sync --all-extras
 
 ```bash
 # .env または環境変数で設定
-LLM_PROVIDER=openai                    # 既定値（openai か gemini。チャット応答とクエリ埋め込みの提供元）
+LLM_PROVIDER=openai                    # 既定値（openai、gemini、omlx。チャット応答とクエリ埋め込みの提供元）
 OPENAI_API_KEY=sk-...                  # LLM_PROVIDER=openai のとき必須
 GEMINI_API_KEY=...                     # LLM_PROVIDER=gemini のとき必須
+OMLX_BASE_URL=http://host.docker.internal:18080/v1  # LLM_PROVIDER=omlx のとき必須
+OMLX_API_KEY=...                       # LLM_PROVIDER=omlx のとき必須
 ANSWER_AGENT_MODEL_NAME=gpt-5.6-luna   # 必須（LLM_PROVIDER のモデル名。Gemini なら例: gemini-3.5-flash-lite）
 INDEX_DB_PATH=data/index.sqlite        # 既定値
 CHAT_DB_PATH=data/chat.sqlite          # 既定値（gitignore 済み・使い捨て）
@@ -114,7 +117,7 @@ learning-app を**ローカル demo-api モード**（Auth0 なし・このサ�
 ブラウザから教材検索つきチャットを通しで試せます。
 
 いちばん簡単なのはリポジトリルートの `pnpm dev` です。demo-api の前提
-（`uv` / `LLM_PROVIDER` に対応する API キー / `ANSWER_AGENT_MODEL_NAME` / `data/index.sqlite`）が揃っていれば、
+（`uv` / `LLM_PROVIDER` に対応する接続設定 / `ANSWER_AGENT_MODEL_NAME` / `INDEX_DB_PATH` の索引）が揃っていれば、
 demo-api（`http://localhost:8001`）と learning-app（`http://localhost:5173`）を同時に起動し、
 `VITE_API_BASE_URL=http://localhost:8001` を渡してローカル demo-api モードで繋ぎます
 （揃っていなければ MSW モックモードにフォールバック）。手順の全体像はルートの
@@ -241,9 +244,13 @@ OPENAI_API_KEY=sk-... uv run python scripts/build_index.py \
 # Gemini の埋め込み（gemini-embedding-001・768 次元）で作る
 LLM_PROVIDER=gemini GEMINI_API_KEY=... uv run python scripts/build_index.py \
   --materials-dir data/materials --output data/index.sqlite
+
+# oMLX の接続先とキーを .env に設定し、既存の索引を残す
+LLM_PROVIDER=omlx uv run python scripts/build_index.py \
+  --materials-dir data/materials --output data/index.omlx.sqlite
 ```
 
-`LLM_PROVIDER` と API キーは、サーバと同じく環境変数か `.env` から読みます。索引には使った埋め込み
+`LLM_PROVIDER`、API キー、oMLX の接続先は、サーバと同じく環境変数か `.env` から読みます。索引には使った埋め込み
 モデルが記録されるので、サーバは**索引を作ったときと同じ `LLM_PROVIDER`** で起動してください。
 
 ### 埋め込みモデルの照合
@@ -256,6 +263,7 @@ LLM_PROVIDER=gemini GEMINI_API_KEY=... uv run python scripts/build_index.py \
 |---|---|---|
 | `openai`（既定） | `ANSWER_AGENT_MODEL_NAME` の OpenAI モデル | `text-embedding-3-large`（3072 次元） |
 | `gemini` | `ANSWER_AGENT_MODEL_NAME` の Gemini モデル | `gemini-embedding-001`（768 次元） |
+| `omlx` | `ANSWER_AGENT_MODEL_NAME` の oMLX モデル | `embeddinggemma-2-bf16`（768 次元） |
 
 違う場合は、次のようなエラーで起動に失敗します。索引を作ったときと同じ `LLM_PROVIDER` で起動するか、
 いまの `LLM_PROVIDER` で `build_index.py` を実行して索引を作り直してください。
@@ -265,6 +273,38 @@ LLM_PROVIDER=gemini GEMINI_API_KEY=... uv run python scripts/build_index.py \
   索引を作ったモデル: text-embedding-3-large（3072 次元）
   検索に使うモデル:   gemini-embedding-001（768 次元）
 ```
+
+## oMLX（ローカル）で動かす
+
+教材の埋め込み、質問の埋め込み、回答の生成には Mac 上の oMLX だけを使います。
+OpenAI や Gemini の API キーは不要です。oMLX に接続できなくても外部 API には切り替わりません。
+
+1. oMLX で `embeddinggemma-2-bf16` と、ツール呼び出しとストリーミングに対応するチャットモデルを用意します。
+   demo-api の実行環境から oMLX サーバーに接続できるようにしてください。
+2. `apps/demo-api/.env` の設定を次のように変更します。コンテナから Mac に接続する例です。
+   Mac 上で直接実行する場合は `http://localhost:18080/v1` を使います。
+   ポート番号とチャットモデル名は oMLX の設定に合わせてください。
+
+   ```dotenv
+   LLM_PROVIDER=omlx
+   OMLX_BASE_URL=http://host.docker.internal:18080/v1
+   OMLX_API_KEY=<oMLX で設定した API キー>
+   ANSWER_AGENT_MODEL_NAME=Muse-Glimmer-1.5-30B-MLX-4bit
+   INDEX_DB_PATH=data/index.omlx.sqlite
+   ```
+
+3. `apps/demo-api` で[教材を用意](#教材索引indexsqliteの作り方)し、別名で索引を作ります。
+   `--output` には `INDEX_DB_PATH` と同じパスを指定します。
+
+   ```bash
+   uv run python scripts/build_index.py --materials-dir data/materials --output data/index.omlx.sqlite
+   ```
+
+4. リポジトリルートで `pnpm dev` を実行し、`http://localhost:5173` でチャットを開きます。
+
+OpenAI または Gemini に戻すには、`LLM_PROVIDER`、`ANSWER_AGENT_MODEL_NAME`、`INDEX_DB_PATH` を
+元の値に戻し、その提供元の API キーを設定してから再起動します。
+この手順では元の `data/index.sqlite` は変更されないため、以前の索引をそのまま使えます。
 
 ## Gemini（無料枠）で動かす
 
@@ -323,7 +363,7 @@ uv run pytest
 uv run ruff check --fix . && uv run ruff format .
 ```
 
-テストはフェイク埋め込みとフェイクの Gemini API を使うため、API キーなしで実行できます。
+テストでは埋め込みや Gemini、oMLX の HTTP 通信を差し替えるため、API キーは不要です。
 
 ## 構成
 
@@ -333,7 +373,7 @@ src/infrastructure/
   trace_log.py                 # トレースのターミナル・JSONL への書き出し（QURI_TRACE=1）
   index_builder.py             # manifest + テキスト教材 → 索引生成
   chunking.py                  # チャンク分割（matsuolab/quri の pipeline のコピー、150/20 トークン）
-  embeddings.py                # Embedder Protocol と OpenAI / Gemini 実装
+  embeddings.py                # Embedder Protocol と OpenAI / Gemini / oMLX 実装
   llm_provider.py              # LLM_PROVIDER ごとのチャットモデルと Embedder の組み立て
   retrieval/sqlite_retriever.py  # keyword / vector の Retriever 実装
 scripts/build_index.py         # 索引ビルド CLI

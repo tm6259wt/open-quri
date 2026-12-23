@@ -14,7 +14,11 @@ from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.infrastructure.trace_record import TraceRecord
 
 from src.config import AgentSettings
-from src.infrastructure.embeddings import GEMINI_EMBEDDING_MODEL, OPENAI_EMBEDDING_MODEL
+from src.infrastructure.embeddings import (
+    GEMINI_EMBEDDING_MODEL,
+    OMLX_EMBEDDING_MODEL,
+    OPENAI_EMBEDDING_MODEL,
+)
 from src.infrastructure.index_builder import build_index
 from src.infrastructure.index_db import (
     EmbeddingModel,
@@ -254,3 +258,58 @@ class TestCreateAppEmbeddingModelCheck:
 
         assert exc_info.value.found == OPENAI_EMBEDDING_MODEL
         assert exc_info.value.expected == GEMINI_EMBEDDING_MODEL
+
+
+@pytest.mark.parametrize(
+    ("field", "hint"),
+    [
+        ("omlx_api_key", "OMLX_API_KEY"),
+        ("omlx_base_url", "http://host.docker.internal:18080/v1"),
+        ("answer_agent_model_name", "Muse-Glimmer-1.5-30B-MLX-4bit"),
+    ],
+)
+def test_oMLXで不足している設定の記入例を示す(field: str, hint: str) -> None:
+    settings = AgentSettings(
+        _env_file=None,
+        llm_provider="omlx",
+        omlx_api_key="fake",
+        omlx_base_url="http://omlx.test/v1",
+        answer_agent_model_name="local",
+    )
+    with pytest.raises(RuntimeError, match=hint):
+        validate_settings(settings.model_copy(update={field: ""}))
+
+
+def _omlx_settings(tmp_path: Path) -> AgentSettings:
+    return AgentSettings(
+        _env_file=None,
+        llm_provider="omlx",
+        openai_api_key="",
+        gemini_api_key="",
+        omlx_api_key="fake",
+        omlx_base_url="http://omlx.test/v1",
+        answer_agent_model_name="local",
+        chat_db_path=str(tmp_path / "chat.sqlite"),
+    )
+
+
+async def test_oMLXの埋め込みで作った索引ならクラウドのキーなしで起動できる(
+    materials_dir: Path, tmp_path: Path, connections: list[sqlite3.Connection]
+) -> None:
+    conn = await _connect_index_built_with(OMLX_EMBEDDING_MODEL, materials_dir, tmp_path)
+    connections.append(conn)
+
+    assert create_app(_omlx_settings(tmp_path), index_conn=conn) is not None
+
+
+async def test_oMLXでは次元数が同じでもGeminiの埋め込みで作った索引を拒否する(
+    materials_dir: Path, tmp_path: Path, connections: list[sqlite3.Connection]
+) -> None:
+    conn = await _connect_index_built_with(GEMINI_EMBEDDING_MODEL, materials_dir, tmp_path)
+    connections.append(conn)
+
+    with pytest.raises(IndexEmbeddingModelMismatchError) as exc_info:
+        create_app(_omlx_settings(tmp_path), index_conn=conn)
+
+    assert exc_info.value.found == GEMINI_EMBEDDING_MODEL
+    assert exc_info.value.expected == OMLX_EMBEDDING_MODEL
