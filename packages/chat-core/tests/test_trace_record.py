@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic_ai.models import Model
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import UsageLimits
 
 from quri_chat_core.domain.retrieval import RetrievedBlock
 from quri_chat_core.infrastructure.agent_factory import DEFAULT_USAGE_LIMITS
@@ -62,6 +63,7 @@ async def _answer(
     retrievers: dict[RetrievalToolName, list[RetrievedBlock]],
     question: str = "ニューラルネットワークとは？",
     extra_instructions: str | None = None,
+    usage_limits: UsageLimits = DEFAULT_USAGE_LIMITS,
 ) -> TraceRecord:
     """エンジンに 1 回答えさせ、trace_sink に渡った記録を返す"""
     records: list[TraceRecord] = []
@@ -73,7 +75,7 @@ async def _answer(
             )
             for name, blocks in retrievers.items()
         ],
-        usage_limits=DEFAULT_USAGE_LIMITS,
+        usage_limits=usage_limits,
         extra_instructions=extra_instructions,
         trace_sink=records.append,
     )
@@ -160,6 +162,17 @@ class TestTraceRecord:
         record = await _answer(
             TestModel(call_tools=["keyword_search"]),
             retrievers={"keyword_search": []},
+        )
+
+        assert record.tool_calls == (
+            TraceToolCall(name="keyword_search", args={"query": "a"}, results=()),
+        )
+
+    async def test_上限で断った検索は結果のない呼び出しとして記録する(self) -> None:
+        record = await _answer(
+            TestModel(call_tools=["keyword_search"]),
+            retrievers={"keyword_search": [_make_block()]},
+            usage_limits=UsageLimits(tool_calls_limit=0),
         )
 
         assert record.tool_calls == (
