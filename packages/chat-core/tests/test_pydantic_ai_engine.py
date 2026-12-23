@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -56,6 +56,7 @@ from quri_chat_core.infrastructure.pydantic_ai_engine import (
     _USER_VISIBLE_TOOLS,
     PydanticAIChatEngine,
 )
+from quri_chat_core.retriever import build_retrieval_tool_factory
 from tests.conftest import make_scripted_chat_model
 
 
@@ -820,6 +821,72 @@ class TestStreamResponseWithToolFactories:
                 deltas.append(event.content)
 
         assert len(deltas) > 0
+
+    async def test_上限をまたぐ検索は5件目まで実行して引用付きで回答する(self) -> None:
+        block = _make_block()
+        retriever = AsyncMock()
+        retriever.search.return_value = [block]
+        batches = [(1, 2), (3, 4), (5, 6, 7)]
+
+        async def stream(
+            messages: list[ModelMessage], _info: AgentInfo
+        ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+            turn = sum(isinstance(message, ModelResponse) for message in messages)
+            if turn < len(batches):
+                yield {
+                    i: DeltaToolCall(
+                        name="keyword_search",
+                        json_args=json.dumps({"query": str(n)}),
+                        tool_call_id=f"search_{n}",
+                    )
+                    for i, n in enumerate(batches[turn])
+                }
+            elif turn == len(batches):
+                results = {
+                    part.tool_call_id: part.content
+                    for part in messages[-1].parts
+                    if isinstance(part, ToolReturnPart)
+                }
+                assert str(block.block_id) in results["search_5"]
+                for key in ("search_6", "search_7"):
+                    assert "limit" in results[key]
+                    assert "not a search failure" in results[key]
+                    assert "record_answer_basis" in results[key]
+                yield {
+                    0: DeltaToolCall(
+                        name="record_answer_basis",
+                        json_args=json.dumps(
+                            {"answer_type": "grounded", "used_block_ids": [str(block.block_id)]}
+                        ),
+                    )
+                }
+            else:
+                yield "教材に基づく回答です。"
+
+        engine = PydanticAIChatEngine(
+            model=FunctionModel(stream_function=stream),
+            tool_factories=[
+                build_retrieval_tool_factory(
+                    retriever, tool_name="keyword_search", description="教材を検索する"
+                )
+            ],
+        )
+        events = [event async for event in engine.stream_response("質問", ())]
+
+        assert sorted(call.args[0] for call in retriever.search.await_args_list) == [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+        ]
+        assert (
+            "".join(e.content for e in events if isinstance(e, TextDelta))
+            == "教材に基づく回答です。"
+        )
+        assert [e.material_id for e in events if isinstance(e, SourceDocument)] == [
+            block.material_id
+        ]
 
     async def test_source_documents_yielded_after_text_deltas(self) -> None:
         """SourceDocument が TextDelta の後に yield される"""
