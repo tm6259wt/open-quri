@@ -57,16 +57,12 @@ from quri_chat_core.infrastructure.agent_run_state import (
     RejectedBlockId,
     RetrievalToolFactory,
 )
-from quri_chat_core.infrastructure.capability_load_guard import (
-    LOAD_CAPABILITY,
-    CapabilityLoadGuard,
-)
+from quri_chat_core.infrastructure.answer_limits import AnswerLimits, is_figure_load
+from quri_chat_core.infrastructure.capability_load_guard import CapabilityLoadGuard
 from quri_chat_core.infrastructure.figure_instructions import (
-    FIGURE_CAPABILITY_PREFIX,
     FIGURE_INSTRUCTIONS,
     figure_capabilities,
 )
-from quri_chat_core.infrastructure.figure_load_limits import FigureLoadLimits
 from quri_chat_core.infrastructure.figure_review import FigureBlockReviewer, review_figure
 from quri_chat_core.infrastructure.trace_record import TraceSink, build_trace_record
 
@@ -266,16 +262,6 @@ def _build_source_documents(cited_blocks: list[RetrievedBlock]) -> list[SourceDo
     return docs
 
 
-def _is_figure_load(part: ToolCallPart) -> bool:
-    if part.tool_name != LOAD_CAPABILITY:
-        return False
-    try:
-        capability_id = part.args_as_dict().get("id")
-    except ValueError:
-        return False
-    return str(capability_id).startswith(FIGURE_CAPABILITY_PREFIX)
-
-
 class PydanticAIChatEngine:
     """Pydantic AI を使用した ChatEngine 実装。
 
@@ -318,13 +304,13 @@ class PydanticAIChatEngine:
         self._extra_instructions = extra_instructions
         self._capabilities = tuple(capabilities)
         self._trace_sink = trace_sink
-        self._run_limits = usage_limits or DEFAULT_USAGE_LIMITS
         if figures_enabled or figure_kinds_enabled:
-            load_limits = FigureLoadLimits(self._run_limits)
-            self._capabilities += (*figure_capabilities(), load_limits)
-            self._run_limits = load_limits.run_limits()
+            self._capabilities += tuple(figure_capabilities())
         if self._capabilities:
             self._capabilities = (CapabilityLoadGuard(), *self._capabilities)
+        limits = AnswerLimits(usage_limits or DEFAULT_USAGE_LIMITS, _ANSWER_BASIS_TOOL_NAME)
+        self._capabilities += (limits,)
+        self._run_limits = limits.run_limits()
 
     async def stream_response(
         self,
@@ -442,7 +428,7 @@ class PydanticAIChatEngine:
                         content = "".join(collected_reasoning.get(reasoning_id, []))
                         await event_queue.put(ReasoningCompleted(id=reasoning_id, content=content))
                     case FunctionToolCallEvent() as load_event if (
-                        self._figures_enabled and _is_figure_load(load_event.part)
+                        self._figures_enabled and is_figure_load(load_event.part)
                     ):
                         # 図の種類を読み込む往復の間も、図を書いている間と同じく待ちを表示させる
                         await event_queue.put(FigureDrawing(drawing=True))

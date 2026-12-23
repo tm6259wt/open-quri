@@ -83,7 +83,7 @@ def test_スライドの図の種類の書き方を_使う種類だけ読み込�
 
 
 def test_図の種類の読み込みは2種類までで_3つ目は断られ文章で答えを続ける(tmp_path: Path) -> None:
-    # 図の種類の読み込みは、スライドのツールの上限とは別の枠で数える（FigureLoadLimits）
+    # 図の種類の読み込みは、スライドのツールの上限とは別の枠で数える（AnswerLimits）
     text, returns, _ = _answer(["figure-bars", "figure-tree", "figure-steps"], tmp_path)
 
     assert text == "スライドを作りました。"

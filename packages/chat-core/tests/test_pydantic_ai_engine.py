@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -56,6 +56,7 @@ from quri_chat_core.infrastructure.pydantic_ai_engine import (
     _USER_VISIBLE_TOOLS,
     PydanticAIChatEngine,
 )
+from quri_chat_core.retriever import build_retrieval_tool_factory
 from tests.conftest import make_scripted_chat_model
 
 
@@ -421,7 +422,7 @@ class TestFiguresEnabled:
         assert any(isinstance(event, TokenUsage) for event in events)
 
     @staticmethod
-    def _calling_tool_model(calls: int) -> FunctionModel:
+    def _calling_tool_model(calls: int, returns: list[str] | None = None) -> FunctionModel:
         """図の種類は読み込まず、_make_slides を calls 回呼んでから答えるモデル"""
 
         async def stream(
@@ -431,6 +432,12 @@ class TestFiguresEnabled:
             called = sum(
                 isinstance(part, ToolReturnPart) for message in messages for part in message.parts
             )
+            if returns is not None:
+                returns.extend(
+                    str(part.content)
+                    for part in messages[-1].parts
+                    if isinstance(part, ToolReturnPart)
+                )
             if called < calls:
                 yield {
                     0: DeltaToolCall(
@@ -444,18 +451,36 @@ class TestFiguresEnabled:
 
         return FunctionModel(stream_function=stream)
 
-    async def test_図の種類を読み込まなければ_ほかのツールは渡した上限までしか呼べない(
+    async def test_図を読み込まずにツールの上限を超えても_超過分だけ断って回答する(
         self,
     ) -> None:
+        returns: list[str] = []
         engine = PydanticAIChatEngine(
-            model=self._calling_tool_model(calls=2),
+            model=self._calling_tool_model(calls=2, returns=returns),
             figures_enabled=True,
             extra_tools=[_make_slides],
             usage_limits=UsageLimits(request_limit=10, tool_calls_limit=1),
         )
 
-        with pytest.raises(UsageLimitExceeded):
-            _ = [e async for e in engine.stream_response("質問", (), resolved_scope=None)]
+        events = [e async for e in engine.stream_response("質問", ())]
+
+        assert returns[0] == "スライドを作りました"
+        assert "limit" in returns[1]
+        assert "".join(e.content for e in events if isinstance(e, TextDelta)) == "答えです。"
+
+    async def test_断ってもツールを呼び続けるとモデルへの要求上限で止まる(self) -> None:
+        returns: list[str] = []
+        engine = PydanticAIChatEngine(
+            model=self._calling_tool_model(calls=4, returns=returns),
+            extra_tools=[_make_slides],
+            usage_limits=UsageLimits(request_limit=3, tool_calls_limit=0),
+        )
+
+        with pytest.raises(UsageLimitExceeded, match="request_limit"):
+            _ = [e async for e in engine.stream_response("質問", ())]
+
+        assert len(returns) == 2
+        assert all("limit" in result for result in returns)
 
     async def test_図の種類を読み込まなければ_モデルへの要求は渡した上限までしかしない(
         self,
@@ -470,11 +495,12 @@ class TestFiguresEnabled:
         with pytest.raises(UsageLimitExceeded):
             _ = [e async for e in engine.stream_response("質問", (), resolved_scope=None)]
 
-    async def test_図以外のcapabilityの読み込みはほかのツールと同じく渡した上限で数える(
+    async def test_図以外のcapabilityの読み込みも上限で断って回答する(
         self,
     ) -> None:
+        sent: list[list[ModelMessage]] = []
         engine = PydanticAIChatEngine(
-            model=self._loading_figure_model(["outline"], "答えです。", [], []),
+            model=self._loading_figure_model(["outline"], "答えです。", sent, []),
             figures_enabled=True,
             capabilities=[
                 Capability(id="outline", description="章立て", instructions="x", defer_loading=True)
@@ -482,8 +508,10 @@ class TestFiguresEnabled:
             usage_limits=UsageLimits(request_limit=10, tool_calls_limit=0),
         )
 
-        with pytest.raises(UsageLimitExceeded):
-            _ = [e async for e in engine.stream_response("質問", (), resolved_scope=None)]
+        events = [e async for e in engine.stream_response("質問", ())]
+
+        assert "limit" in _sent_text(sent[-1])
+        assert "".join(e.content for e in events if isinstance(e, TextDelta)) == "答えです。"
 
     @pytest.mark.parametrize("tool_calls_limit", [0, 10])
     async def test_3種類目の図の読み込みは断り_回答は文章で最後まで続ける(
@@ -642,7 +670,10 @@ class TestFiguresEnabled:
 
         assert not [e for e in events if isinstance(e, FigureDrawing)]
 
-    async def test_引数が誤っていて実行しなかった呼び出しは上限に数えない(self) -> None:
+    @pytest.mark.parametrize("same_batch", [False, True])
+    async def test_引数が誤っていて実行しなかった呼び出しは上限に数えない(
+        self, same_batch: bool
+    ) -> None:
         executed: list[int] = []
 
         def lookup(a: int) -> str:
@@ -655,9 +686,12 @@ class TestFiguresEnabled:
             info: AgentInfo,  # noqa: ARG001 -- FunctionModel の呼び出しの形
         ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
             responses = sum(isinstance(message, ModelResponse) for message in messages)
-            if responses < 2:
-                arg = "invalid" if responses == 0 else 1
-                yield {0: DeltaToolCall(name="lookup", json_args=json.dumps({"a": arg}))}
+            batches = [("invalid", 1)] if same_batch else [("invalid",), (1,)]
+            if responses < len(batches):
+                yield {
+                    i: DeltaToolCall(name="lookup", json_args=json.dumps({"a": arg}))
+                    for i, arg in enumerate(batches[responses])
+                }
                 return
             yield "答えです。"
 
@@ -820,6 +854,73 @@ class TestStreamResponseWithToolFactories:
                 deltas.append(event.content)
 
         assert len(deltas) > 0
+
+    async def test_上限をまたぐ検索は5件目まで実行して引用付きで回答する(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        block = _make_block()
+        retriever = AsyncMock()
+        retriever.search.return_value = [block]
+        batches = [(1, 2), (3, 4), (5, 6, 7)]
+
+        async def stream(
+            messages: list[ModelMessage], _info: AgentInfo
+        ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+            turn = sum(isinstance(message, ModelResponse) for message in messages)
+            if turn < len(batches):
+                yield {
+                    i: DeltaToolCall(
+                        name="keyword_search",
+                        json_args=json.dumps({"query": f"検索語{n}"}),
+                        tool_call_id=f"search_{n}",
+                    )
+                    for i, n in enumerate(batches[turn])
+                }
+            elif turn == len(batches):
+                results = {
+                    part.tool_call_id: part.content
+                    for part in messages[-1].parts
+                    if isinstance(part, ToolReturnPart)
+                }
+                assert str(block.block_id) in results["search_5"]
+                for key in ("search_6", "search_7"):
+                    assert "limit" in results[key]
+                    assert "not a search failure" in results[key]
+                    assert "record_answer_basis" in results[key]
+                yield {
+                    0: DeltaToolCall(
+                        name="record_answer_basis",
+                        json_args=json.dumps(
+                            {"answer_type": "grounded", "used_block_ids": [str(block.block_id)]}
+                        ),
+                    )
+                }
+            else:
+                yield "教材に基づく回答です。"
+
+        engine = PydanticAIChatEngine(
+            model=FunctionModel(stream_function=stream),
+            tool_factories=[
+                build_retrieval_tool_factory(
+                    retriever, tool_name="keyword_search", description="教材を検索する"
+                )
+            ],
+        )
+        with caplog.at_level(logging.INFO):
+            events = [event async for event in engine.stream_response("質問", ())]
+
+        queries = sorted(call.args[0] for call in retriever.search.await_args_list)
+        assert queries == ["検索語1", "検索語2", "検索語3", "検索語4", "検索語5"]
+        refusals = [r for r in caplog.records if "outcome=over_limit" in r.message]
+        assert len(refusals) == 2
+        assert all(r.levelno == logging.INFO and "検索語" not in r.message for r in refusals)
+        assert (
+            "".join(e.content for e in events if isinstance(e, TextDelta))
+            == "教材に基づく回答です。"
+        )
+        assert [e.material_id for e in events if isinstance(e, SourceDocument)] == [
+            block.material_id
+        ]
 
     async def test_source_documents_yielded_after_text_deltas(self) -> None:
         """SourceDocument が TextDelta の後に yield される"""

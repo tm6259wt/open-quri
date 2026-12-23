@@ -1,13 +1,13 @@
-"""図の種類の書き方の読み込みを、渡された上限とは別の枠で数える。
+"""1 回答ごとにツールの呼び出しとモデルへの要求を制限する。
 
-load_capability もツールの 1 回に数えられ、読み込んだ後にもう 1 回モデルに要求する。
-渡された上限（検索と回答根拠の申告の分）を図のために減らさず、ほかのツールや要求には増やさない。
-1 回答で読み込める図の種類は 2 つまでで、3 つ目は読み込まずに、文章で答えを続けるようモデルに返す。
+回答根拠の申告は引用に必要なので、上限に数えない。
+図の種類は別枠で 2 つまで読み込める。読み込みだけの往復はモデルへの要求に数えない。
+ツールの上限を超えたら実行を断って回答を促し、モデルへの要求の上限で実行を止める。
 """
 
 import dataclasses
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic_ai import RunContext
@@ -36,10 +36,17 @@ _FIGURE_REQUEST_ALLOWANCE = _MAX_FIGURE_LOADS + 1
 
 
 @dataclass
-class FigureLoadLimits(AbstractCapability[Any]):
-    """渡された上限（limits）を、図の種類の読み込みを除いて守らせる"""
+class AnswerLimits(AbstractCapability[Any]):
+    """上限をまたぐ一連の呼び出しも、上限に収まる分は実行する"""
 
     limits: UsageLimits
+    answer_basis_tool_name: str
+    _count: int = field(default=0, init=False)
+    _over_limit: set[str] = field(default_factory=set, init=False)
+
+    async def for_run(self, _ctx: RunContext[Any]) -> "AnswerLimits":
+        """同じエンジンで並行して答えても、回数は回答ごとに数える"""
+        return dataclasses.replace(self)
 
     def run_limits(self) -> UsageLimits:
         """agent.run に渡す上限。ツールの回数はこの capability が数え、要求は図の読み込みの分を足す"""
@@ -55,11 +62,29 @@ class FigureLoadLimits(AbstractCapability[Any]):
     async def before_model_request(
         self, ctx: RunContext[Any], request_context: ModelRequestContext
     ) -> ModelRequestContext:
+        self._over_limit.clear()
         limit = self.limits.request_limit
         added = min(_figure_load_responses(ctx.messages), _FIGURE_REQUEST_ALLOWANCE)
         if limit is not None and ctx.usage.requests >= limit + added:
             raise UsageLimitExceeded(f"The next request would exceed the request_limit of {limit}")
         return request_context
+
+    async def after_tool_validate(
+        self,
+        ctx: RunContext[Any],  # noqa: ARG002 -- フックの呼び出しの形
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,  # noqa: ARG002 -- フックの呼び出しの形
+        args: ValidatedToolArgs,
+    ) -> ValidatedToolArgs:
+        # 並行実行の前に、引数の検証を通った順に上限までの枠を割り当てる。
+        limit = self.limits.tool_calls_limit
+        if limit is None or call.tool_name == self.answer_basis_tool_name or is_figure_load(call):
+            return args
+        self._count += 1
+        if self._count > limit:
+            self._over_limit.add(call.tool_call_id)
+        return args
 
     async def before_tool_execute(
         self,
@@ -69,10 +94,10 @@ class FigureLoadLimits(AbstractCapability[Any]):
         tool_def: ToolDefinition,  # noqa: ARG002 -- フックの呼び出しの形
         args: ValidatedToolArgs,
     ) -> ValidatedToolArgs:
-        calls = _tool_calls(ctx.messages)
-        figure_loads = _figure_loads(calls)
-        load_ids = [load.tool_call_id for load in figure_loads]
-        if call.tool_call_id in load_ids:
+        if is_figure_load(call):
+            load_ids = [
+                item.tool_call_id for item in _tool_calls(ctx.messages) if is_figure_load(item)
+            ]
             refused = _refused(ctx.messages)
             loaded_before = [
                 load_id
@@ -89,12 +114,12 @@ class FigureLoadLimits(AbstractCapability[Any]):
                 raise SkipToolExecution(_refusal(capability_id))
             return args
 
-        limit = self.limits.tool_calls_limit
-        other_calls = len(calls) - len(figure_loads)
-        if limit is not None and other_calls > limit:
-            raise UsageLimitExceeded(
-                f"The next tool call(s) would exceed the tool_calls_limit of {limit} "
-                f"(tool_calls={other_calls})."
+        if call.tool_call_id in self._over_limit:
+            logger.info("ツールの呼び出し: outcome=over_limit, tool_name=%s", call.tool_name)
+            raise SkipToolExecution(
+                "This call was not executed because the tool call limit for this answer was reached. "
+                "This is not a search failure. Finish the answer now using the results you already "
+                f"have. Do not call any more tools except {self.answer_basis_tool_name} if still needed."
             )
         return args
 
@@ -158,16 +183,16 @@ def _figure_load_responses(messages: list[ModelMessage]) -> int:
             for part in message.parts
             if isinstance(part, ToolCallPart) and part.tool_call_id in counted
         ]
-        if calls and len(_figure_loads(calls)) == len(calls):
+        if calls and all(is_figure_load(call) for call in calls):
             responses += 1
     return responses
 
 
-def _figure_loads(calls: list[ToolCallPart]) -> list[ToolCallPart]:
-    """図の種類の読み込み（断ったものを含む）。図以外の capability の読み込みは、ほかのツールと同じく数える"""
-    return [
-        call
-        for call in calls
-        if call.tool_name == LOAD_CAPABILITY
-        and str(call.args_as_dict().get("id", "")).startswith(FIGURE_CAPABILITY_PREFIX)
-    ]
+def is_figure_load(part: ToolCallPart) -> bool:
+    if part.tool_name != LOAD_CAPABILITY:
+        return False
+    try:
+        capability_id = part.args_as_dict().get("id")
+    except ValueError:
+        return False
+    return str(capability_id).startswith(FIGURE_CAPABILITY_PREFIX)
