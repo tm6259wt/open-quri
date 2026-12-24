@@ -1,7 +1,7 @@
 """ローカルで処理する API（チャット・スレッド・メッセージ）を、ポートを開かずに処理する
 
-open-quri の demo-api のルーター（learning-app の契約どおりのチャット・スレッド・フィードバック）と
-SQLite のスレッド保存をそのまま使い、回答のモデルだけを ChatGPT のプランに差し替える。
+open-quri の demo-api のルーター（learning-app の契約どおりのチャット・スレッド・フィードバック）をそのまま使い、
+回答のモデルだけを ChatGPT のプランに差し替える。会話は、デスクトップ版の SQLite（data_dir の db.sqlite）に保存する。
 Electron のメインプロセスが app:// で受けた要求を標準入出力で渡し、この FastAPI に ASGI で直接流す。
 
 講座・講義の名前（回答の前提として AI に伝える）はクラウドの Quri にあるため、メインプロセスにクラウドへの GET を
@@ -25,6 +25,7 @@ from quri_chat_core.domain.errors import ScopeResolutionError
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 from quri_chat_core.domain.value_objects.scope import LectureScope, Scope
 from quri_chat_core.infrastructure.pydantic_ai_engine import PydanticAIChatEngine
+from quri_chat_core.infrastructure.sqlite_thread_repository import SqliteThreadRepository
 
 from quri_desktop_backend.artifacts import (
     HTML,
@@ -47,6 +48,7 @@ from quri_desktop_backend.slides.tools import (
     Check,
     slide_tools,
 )
+from quri_desktop_backend.storage.database import open_database
 
 # demo-api はパッケージとしてインストールできない（uv の package = false、モジュール名 src）ため、
 # 検証ではパスを通して読み込む。配布用のアプリでは同梱した場所を QURI_DESKTOP_DEMO_API_DIR で受け取る
@@ -57,8 +59,6 @@ if str(_DEMO_API_DIR) not in sys.path:
     sys.path.insert(0, str(_DEMO_API_DIR))
 
 from src.application.chat import ChatUseCase
-from src.infrastructure.chat_db import init_chat_db
-from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 from src.presentation.rest.messages import router as messages_router
 from src.presentation.rest.threads import router as threads_router
 from src.presentation.streaming.chat import router as chat_router
@@ -126,7 +126,7 @@ def create_local_api(
     *, data_dir: Path, cloud_get: CloudGet, slide_check: Check, html_check: Check
 ) -> FastAPI:
     data_dir.mkdir(parents=True, exist_ok=True)
-    thread_repo = SqliteThreadRepository(init_chat_db(data_dir / "chat.sqlite"))
+    thread_repo = SqliteThreadRepository(open_database(data_dir / "db.sqlite"))
     # 読む API はすべての種類を読み、AI のツールは種類ごとに読み書きする
     artifact_reader = ArtifactReader(data_dir / "artifacts")
     model = OpenAIResponsesModel(

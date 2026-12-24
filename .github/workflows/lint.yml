@@ -28,9 +28,9 @@ jobs:
         run: pnpm lint
 
       - name: Check that ESLint suppressions did not grow
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           base_file="$RUNNER_TEMP/base-suppressions.json"
@@ -122,10 +122,10 @@ jobs:
       - name: Execute test suite
         run: uv run --locked --no-build pytest
 
-  # lint のルールを PR の追加行に掛ける。どのファイルの変更にも掛かるので全 PR で流す
+  # lint のルールを PR の追加行に掛ける。全 PR で流し、PR のあとで main に入ったルールにも照らすようマージキューでも流す
   added-lines:
     name: Lint added lines
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -144,5 +144,5 @@ jobs:
 
       - name: Check ast-grep rules on added lines
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: uv run --locked --no-build check-ast-grep-rules "$BASE_SHA"

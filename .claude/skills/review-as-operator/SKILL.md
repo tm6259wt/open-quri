@@ -27,4 +27,5 @@ Ask when the change touches the area:
 The questions above find where to look; the project's written rules say what is expected there. Cite the rule a finding rests on. Do not restate the rules here — read them at the source.
 
 - Rules the repository keeps under `.claude/rules/`, when it has them, matched against the changed files (authorization, deploy safety, infrastructure changes).
+- open-quri's `docs/threat-model.md`, for who is trusted and what is out of scope. Do not raise a finding that only matters against something it rules out.
 - The `CLAUDE.md` of each layer or package the change touches.

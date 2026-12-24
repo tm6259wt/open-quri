@@ -5,6 +5,9 @@ on:
   pull_request:
     # draft では飛ばしたジョブを、ready にしたときに流す
     types: [opened, synchronize, reopened, ready_for_review]
+  # マージキューは、最新の main と合わせたコミットで ci-ok の結果が届くまでマージを待つ
+  merge_group:
+    types: [checks_requested]
   push:
     branches:
       - main
@@ -12,7 +15,7 @@ on:
   schedule:
     - cron: '17 18 * * *' # 03:17 JST
 
-# PR では古い実行を取り消す。main は run_id で分け、待っている実行も消さない
+# PR では古い実行を取り消す。main とマージキューは run_id で分け、待っている実行も消さない
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -20,9 +23,9 @@ concurrency:
 permissions:
   contents: read
 
-# Frontend と Backend は数分かかるので draft では呼ばない (main への push と定期実行では条件が真になる)
+# Frontend と Backend は数分かかるので draft では呼ばない (PR 以外のイベントでは条件が真になる)
 jobs:
-  # 変更されたファイルから流すジョブを決める。main への push と定期実行では、判定を使わずにすべてを流す
+  # 変更されたファイルから流すジョブを決める。PR 以外のイベントでは、判定を使わずにすべてを流す
   changes:
     name: Detect affected packages
     runs-on: ubuntu-latest

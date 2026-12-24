@@ -10,8 +10,8 @@ Ship a feature as small PRs stacked on each other (each PR's base is the PR belo
 ## 1. Draft to ready
 
 1. Before every push, run the tests, lint, format, and type checks locally. Check each command's exit code; a pipe (`| tail`) hides failures.
-2. Open the PR as a draft. Watch CI and the SonarCloud quality gate yourself; do not wait to be asked.
-3. When both pass, mark it ready and add the `qero` label. Codex reviews once when the PR becomes ready.
+2. Open the PR as a draft. Watch CI and the SonarCloud quality gate yourself; do not wait to be asked. To read the gate and resolve its findings, use `sonarqube-cloud-diagnosis`.
+3. When both pass and no finding is left to resolve, mark it ready and add the `qero` label. Codex reviews once when the PR becomes ready.
 4. CI may skip slow jobs on drafts and run them only once the PR is ready (see the repository's CI workflow). Watch CI again after marking ready; the required check is the one to wait for.
 5. If a check fails for a reason unrelated to the PR (a flaky test, a cancelled SonarCloud analysis), rerun only the failed job. SonarCloud runs on push, so a CI rerun does not redo its analysis; check the gate itself.
 

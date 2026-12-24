@@ -189,3 +189,22 @@ jobs:
       # 画面のないランナーなので、仮の画面（Xvfb）の中でウィンドウを開く
       - name: Verify guards on real Electron
         run: xvfb-run --auto-servernum pnpm --filter desktop test:integration
+
+      - uses: ./.github/actions/setup-uv
+
+      # エージェントが使う pnpm verify が、アプリや learning-app のモックの変更で動かなくなっていないことを、本物のバックエンドで会話まで通して確かめる
+      - name: Drive the real app with verify commands
+        working-directory: apps/desktop
+        run: |
+          (cd backend && uv sync --locked --no-build)
+          pnpm verify start --fresh
+          pnpm verify sign-in
+          pnpm verify reply '[{"type":"text","text":"verify からの回答"}]'
+          pnpm verify fill 'role=textbox[name="質問を入力..."]' '質問'
+          pnpm verify click 'role=button[name="送信"]'
+          pnpm verify wait 'text=verify からの回答'
+          pnpm verify stop
+
+      - name: Show the app log
+        if: failure()
+        run: cat apps/desktop/.verify/*.log

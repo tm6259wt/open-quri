@@ -16,7 +16,8 @@
     "lint": "eslint .",
     "test": "vitest",
     "test:run": "vitest run",
-    "test:integration": "pnpm run build && vitest run --config vitest.integration.config.ts"
+    "test:integration": "pnpm run build && vitest run --config vitest.integration.config.ts",
+    "verify": "node verify/cli.ts"
   },
   "devDependencies": {
     "@quri/eslint-config": "workspace:*",

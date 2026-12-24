@@ -24,13 +24,40 @@ Electron の main（src/main/router.ts）
    └─ そのほかの /v1/*                    → クラウドの Quri。main が WorkOS のトークンを付ける
 ```
 
-バックエンドは、`packages/chat-core` と `apps/demo-api` のチャット・スレッドの部品を、Pydantic AI の
-`openai-chatgpt` provider（Sign in with ChatGPT）で動かします。講座・講義の名前は、main にクラウドへの取得を頼みます。
+バックエンドは、`packages/chat-core` と `apps/demo-api` のチャット・スレッドの API を、Pydantic AI の
+`openai-chatgpt` provider（Sign in with ChatGPT）で動かします。会話はバックエンドの SQLite に保存します（[DB と移行](#db-と移行)）。
+講座・講義の名前は、main にクラウドへの取得を頼みます。
 
 クラウドの Quri のトークンは main だけが持ち、OS の暗号化（`safeStorage`）で保存します。ChatGPT の資格情報は
 バックエンドだけが持ちます。learning-app の画面には、どちらも渡しません。ログインとサインインは OS のブラウザで行います。
 
 メインプロセスは、どの枠でもページのスクリプトより先に WebRTC（`RTCPeerConnection`）を消します（`src/preload/no-webrtc.ts`）。HTML の教材の枠の CSP では止まらず、STUN / TURN の宛先や名前に入力を載せて外へ送れるためです。
+
+## 学習メモリの初回生成
+
+デスクトップ版の保存済み会話から、短い`memory.md`とタスクグループ別の`details/*.md`を生成します。
+ChatGPTへのサインイン後、リポジトリのルートから実行します。
+
+```bash
+uv run --package quri-desktop-backend quri-desktop-backend generate-memory
+# 取得済みの1ユーザーの会話で、別の新規保存先を使う場合
+uv run --package quri-desktop-backend quri-desktop-backend generate-memory \
+  --from-export /path/to/conversations.json --output /path/to/new-memory
+```
+
+既定の保存先は`~/.quri/`です。既存ディレクトリは上書きしません。自動更新と回答時の参照は未接続です。
+`--from-export`と`--output`には、ホームディレクトリ配下のパスだけを指定できます（シンボリックリンクは解決後の場所で判定）。exportは`.json`のみ読み込みます。
+ローカルDBは読み取り専用で、現在表示中の分岐だけを取得します。
+exportは`external_id`（UUID）、`title`、`messages`を持つ会話の配列です。
+各messageには`role`（user/assistant）、`content`、`sent_at`（タイムゾーン付き日時）が必要です。
+`user_sample`または`user_id`が付く場合、全行で同じ所有者であることを検査します。
+
+各記述に元スレッドIDを残し、全会話の根拠が詳細に含まれることを検査してから保存します。
+`/chat/<UUID>`へのリンクは、対象スレッドがそのQuriに存在する場合に開けます。
+BQから取得した会話は、このコマンドではローカルDBへ取り込みません。
+
+入力・生成物の容量上限を超えた場合や生成に失敗した場合は、切り捨てず失敗とします。
+ファイル群を一時ディレクトリに書き終えてから、保存先へまとめて反映します。
 
 ## 用語
 
@@ -76,6 +103,40 @@ pnpm typecheck   # 型検査だけ
 
 資格情報は OS のアプリのデータの場所に保存します（mac では `~/Library/Application Support/` の下）。
 
+## DB と移行
+
+バックエンドは、会話などの手元のデータを 1 つの SQLite に保存します。場所は、アプリのデータの場所の
+`local-api/db.sqlite` です（mac では `~/Library/Application Support/Quri Desktop/local-api/db.sqlite`）。
+
+表の定義は `backend/src/quri_desktop_backend/storage/` にあります。
+
+```
+storage/
+  migrations/NNNN_<内容>.sql  … 移行。番号の順に当てる
+  migrations.sum             … 移行のファイルのハッシュの控え（sha256sum -c で確かめられる形）
+  schema.sql                 … 移行をすべて当てた後の形。今の形を一か所で読むためのもの
+  database.py                … DB を開き、まだ当てていない移行を当てる
+```
+
+バックエンドは、起動してから初めてローカルの API を使うときに DB を開き、DB の `PRAGMA user_version`
+（当てた最後の番号）より新しい移行だけを、1 つのトランザクションで当てます。表を変えるときは、次の 3 つを 1 つのコミットにします。
+
+1. `migrations/` に、次の番号で `NNNN_<内容>.sql` を足す。DDL もデータの書き換え（`UPDATE`・`INSERT … SELECT`）も
+   同じ SQL に書く。`BEGIN` と `COMMIT` は書かない（まとめて 1 つのトランザクションで当てるため）
+2. `schema.sql` を同じ形に直す
+3. `backend` で `UPDATE_MIGRATIONS_SUM=1 uv run pytest tests/test_migrations.py` を実行し、`migrations.sum` を作り直す
+
+`tests/test_migrations.py` が、番号の並び、`migrations.sum` との一致、`schema.sql` と移行を当てた DB の形の一致を確かめます。
+
+- 移行は前に進めるだけで、戻す移行は作らない。main に入った移行は書き換えず、直すときは次の番号の移行で直す
+- 並行する PR が同じ番号を足すと、`migrations.sum` が git で衝突し、番号の並びのテストも落ちる。後から入る側が番号を振り直す
+- 移行が途中で失敗したら、DB は移行の前のまま残る。ローカルの API は作られず、会話・教材への要求はエラーになる
+  （理由はバックエンドのログに出る）
+- 古いアプリで新しい版の DB を開くと、DB を書き換えずに断る。要求は同じくエラーになる
+
+Python で書く移行、表の作り直し（`ALTER TABLE` ではできない変更）の手順、移行の前の DB の控えは、まだ用意していません。
+要るときに足します。
+
 ## テスト
 
 メインプロセスと preload の守りは、Chromium と Electron の挙動そのものに依るので、実物の Electron で確かめます。
@@ -110,6 +171,35 @@ HTML の教材の枠は、learning-app が描くときと同じ関数（`buildFr
 テストでは、バックエンドの代わりのプログラムに検査を頼む 1 行を送らせ、開いたウィンドウの中で同じ攻め手を動かします。
 
 ウィンドウを開くので、画面のない Linux では `xvfb-run --auto-servernum pnpm test:integration` のように仮の画面の中で動かします（CI も同じ）。
+
+## 実際のアプリを操作して確かめる
+
+`pnpm verify` は、ビルドしたアプリを起動し、コマンドで画面を操作します。画面のない Linux（エージェントのクラウドの環境など）でも、
+仮の画面（`xvfb-run`）の中で動きます。アカウントも外への通信も要りません。
+
+```bash
+pnpm verify start --fresh   # ビルドして、空のデータで起動する
+pnpm verify status          # 起動中か、いまのコードか、サインイン済みかを確かめる
+pnpm verify sign-in         # 準備画面の 2 つのログインを済ませ、Quri を開く
+pnpm verify snapshot        # 画面の要素を文字で出す
+pnpm verify screenshot home # .verify/screenshots/home.png に保存する
+pnpm verify stop            # 終了する（データは残り、次の start で続きから確かめられる）
+```
+
+操作の一覧と確かめ方は [`desktop-app-verification` skill](../../.claude/skills/desktop-app-verification/SKILL.md) にあります。
+
+アプリのコードは本物のまま動かし、外のサービスだけを手元の代わり（`verify/fakes/`）に差し替えます。
+つなぎ替えは、メインプロセスとバックエンドに先に読み込ませるファイル（`verify/hooks/`）で行います。
+
+| 外のサービス | 代わり |
+|---|---|
+| クラウドの Quri の API | learning-app の開発用のモック（`src/mocks/`） |
+| WorkOS AuthKit | コードの発行・承認・更新を返す。承認は `approve quri` で行う |
+| ChatGPT のサインイン・回答のモデル | サインインの通知と、`reply` で決めた回答（なければ固定の文）を返す |
+| OS のブラウザ | 開かずに、URL を `.verify/app.log` に残す |
+
+確かめられないもの: 本物のアカウントでのログイン、staging との通信、本物のモデルの回答の質、PDF の教材の表示
+（サンプルの教材を同梱していないため）、配布用にまとめたアプリ、mac・Windows だけの挙動。
 
 ## 配布用のアプリを作る（mac・Apple Silicon）
 
@@ -147,7 +237,8 @@ electron-builder は依存を調べるために `pnpm` コマンドを呼ぶの�
   ヘッダーを足している（製品では配信元の CORS にアプリのオリジンを足すか、main 経由で取得する）
 - **PDF の表示部品**: material-viewer が `//unpkg.com/...` から読むため、main が app://unpkg.com を https に回している
   （製品では部品を同梱する）
-- **demo-api の利用（暫定）**: チャット・スレッド・フィードバックの API と会話の保存（SQLite）に、learning-app の
-  動作確認用の demo-api の部品を流用している。demo-api はパッケージとしてインストールできないため、バックエンドが
+- **demo-api の利用（暫定）**: チャット・スレッド・フィードバックの API（ルーター）に、learning-app の
+  動作確認用の demo-api の部品を流用している（会話の保存は、DB をデスクトップ版が持ち、
+  読み書きを `packages/chat-core` の `SqliteThreadRepository` で demo-api と共有する）。demo-api はパッケージとしてインストールできないため、バックエンドが
   パスを通して読み込み、配布用のアプリにはその部品を同梱している（製品では、この部分を demo-api から独立した
   パッケージに切り出し、demo-api とデスクトップアプリの両方から使う）

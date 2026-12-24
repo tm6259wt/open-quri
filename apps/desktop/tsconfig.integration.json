@@ -1,11 +1,14 @@
 {
-  // 実物の Electron を動かすテストの型を確かめるだけ（出力しない）
+  // 実物の Electron を動かすテストと、動作確認のコマンド（verify/）の型を確かめるだけ（出力しない）
   "extends": "./tsconfig.main.json",
   "compilerOptions": {
     "noEmit": true,
     "rootDir": "..",
     "module": "ESNext",
-    "moduleResolution": "Bundler"
+    "moduleResolution": "Bundler",
+    // verify/ は、Node.js が型を消してそのまま動かす
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
   },
-  "include": ["integration", "src/types", "vitest.integration.config.ts"]
+  "include": ["integration", "verify", "src/types", "vitest.integration.config.ts"]
 }

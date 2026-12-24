@@ -56,10 +56,25 @@ contract. Do not use two words for one thing or one word for two things. When
 the UI language and the code language differ, record the mapping where the
 term is defined.
 
+## Threat model
+
+open-quri's `docs/threat-model.md` states what Quri protects, from whom, and
+what it deliberately does not protect against. The cloud and desktop versions differ.
+Read it before adding or rejecting a security measure, judging a vulnerability
+finding, or touching credentials, stored learner data, file access, or
+AI-generated content.
+
+- Do not add a measure that only helps against something it rules out.
+- Do not ask the user about a premise it already answers.
+- When a change makes it wrong or the user settles a premise, update it in the
+  same PR.
+
 ## PR hygiene
 
 Before submitting work:
 
+- In open-quri, prove behavior changes in the real app with the `verify` Skill,
+  including its check by an agent that did not write the change.
 - Remove passing `xfail` markers, stale import fallbacks, skips, commented-out
   tests, dead code, unused mocks, and avoidable lint/type suppressions.
 - Make comments explain why or why-not and ensure they describe current
@@ -68,6 +83,21 @@ Before submitting work:
   implementation.
 - Stage files explicitly and inspect the staged file list before committing.
 - Keep build artifacts and unrelated files out of the change.
+
+## After opening a PR
+
+Opening a pull request in open-quri does not finish the work. After opening it
+and after every push, follow both CI and the SonarQube Cloud analysis of the
+head commit, without being asked:
+
+- Read the analysis with the `sonarqube-cloud-diagnosis` Skill. Read the
+  findings even when the quality gate passes; it can pass with open issues.
+- Resolve every finding the PR introduced: fix it, or, when that Skill's
+  criteria allow ignoring it, change its status in SonarQube Cloud with the
+  reason, or request the change from a developer who has a token. Then check
+  again. Ask the user only about the ones that Skill leaves to them.
+- Report the PR as ready only when CI passes and no finding is left except
+  those, and list them with the reason.
 
 ## Shared Skills
 

@@ -3,3 +3,4 @@ out/
 web-dist/
 build/
 release/
+.verify/
