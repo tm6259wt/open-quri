@@ -266,6 +266,45 @@ describe('ToolStepCollapsible のテキスト教材のツール', () => {
   })
 })
 
+describe('ToolStepCollapsible の、教材を書くツールが引数の誤りで受け付けなかったとき', () => {
+  const invalidArguments = {
+    result: "[{'type': 'missing', 'loc': ['html'], 'msg': 'Field required', 'input': {}}]",
+  }
+
+  it.each([
+    ['write_slide_artifact', 'スライドを書きました'],
+    ['write_html_artifact', 'HTML教材を作りました'],
+    ['edit_markdown_artifact', 'テキスト教材を直しました'],
+  ])(
+    '%s の結果が引数のエラーなら、したことの文ではなく、変更しなかったことを出す',
+    (toolName, done) => {
+      render(
+        <ToolStepCollapsible
+          step={{ toolCallId: 'call-1', toolName, status: 'completed', output: invalidArguments }}
+        />
+      )
+
+      expect(screen.getByText('変更しませんでした')).toBeInTheDocument()
+      expect(screen.queryByText(done)).not.toBeInTheDocument()
+    }
+  )
+
+  it('教材のツールでなければ、結果に status がなくても、したことの文を出す', () => {
+    render(
+      <ToolStepCollapsible
+        step={{
+          toolCallId: 'call-1',
+          toolName: 'search_materials',
+          status: 'completed',
+          output: { result: '該当する教材が 1 件あります' },
+        }}
+      />
+    )
+
+    expect(screen.getByText('教材を検索しました')).toBeInTheDocument()
+  })
+})
+
 describe('ToolStepCollapsible の、教材を書くツールが断ったとき', () => {
   it.each([
     ['restore_markdown_artifact_checkpoint', 'テキスト教材を前の状態に戻しました'],

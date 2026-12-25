@@ -87,7 +87,7 @@ class ThreadRepository(Protocol):
 
         Args:
             thread_external_id: スレッドの外部ID
-            messages: 追加するメッセージのタプル（通常user + assistant）
+            messages: 追加するメッセージのタプル（user + assistant、または回答を待つ間の user だけ）
             trace: トレース情報（推論・ツール呼び出しステップを含む）
             parent: 新しい sequence をどの親の下にぶら下げるかの位置指定。
                 - None（既定）: アクティブパス末端（thread の current_leaf）を親とする
@@ -112,8 +112,7 @@ class ThreadRepository(Protocol):
                 属さない場合も同じ（黙ってルート化せず、存在隠蔽のため区別しない）。
 
         Note:
-            この操作は同一トランザクション内で原子的に行われ、生成失敗時に永続化へ
-            到達しないことで「質問だけ保存される」部分失敗を防ぐ。
+            この操作は同一トランザクション内で原子的に行われる。
 
             ``Message.id.value`` が ``UUID(int=0)`` の場合は DB 側で新規 UUID を採番し、
             非ゼロの場合はその値を ``messages.external_id`` として明示 INSERT する。

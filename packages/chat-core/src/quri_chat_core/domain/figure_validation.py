@@ -34,7 +34,7 @@ _DEFAULT_KERNEL = 3
 @cache
 def _validators() -> dict[str, Draft202012Validator]:
     """図の種類（kind）ごとの検証器。種類ごとに検証すると、違反の場所を具体的に返せる。"""
-    schemas = json.loads(FIGURE_SCHEMA_PATH.read_text())
+    schemas = json.loads(FIGURE_SCHEMA_PATH.read_text(encoding="utf-8"))
     registry: Registry = Registry().with_resources(
         (schema["$id"], Resource.from_contents(schema)) for schema in schemas
     )

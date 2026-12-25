@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { ChatScreen } from './chat-screen'
 import { applyLocale } from '@/lib/i18n'
+import { PlatformProvider } from '@/lib/platform'
 import type {
   ChatInstructorQuestionConfig,
   ChatMessageItem,
@@ -495,6 +496,53 @@ function WithErrorStory() {
 
 export const WithError: Story = {
   render: () => <WithErrorStory />,
+}
+
+function AnswerInterruptedStory({ traceSteps }: Readonly<Pick<ChatMessageItem, 'traceSteps'>>) {
+  const [input, setInput] = useState('')
+  return (
+    <ChatLayout>
+      <ChatScreen
+        messages={[
+          {
+            id: 'question',
+            role: 'user',
+            content: '勾配降下法を、図を使って説明してください。',
+            sequenceId: 'sequence-1',
+            traceSteps,
+          },
+        ]}
+        inputValue={input}
+        onInputChange={setInput}
+        onSubmit={() => setInput('')}
+        onStartEditMessage={() => {}}
+      />
+    </ChatLayout>
+  )
+}
+
+/** 回答の途中でアプリが終了し、質問だけが保存された会話 */
+export const AnswerInterrupted: Story = {
+  render: () => <AnswerInterruptedStory />,
+}
+
+/** 教材を作り終えたあと、回答の途中でアプリが終了した会話（デスクトップ版） */
+export const AnswerInterruptedAfterMaterial: Story = {
+  render: () => (
+    <PlatformProvider value={{ openHtmlArtifact: () => {} }}>
+      <AnswerInterruptedStory
+        traceSteps={[
+          {
+            type: 'tool_call',
+            toolCallId: 'call-1',
+            toolName: 'write_html_artifact',
+            status: 'completed',
+            output: { result: JSON.stringify({ status: 'saved', artifact_id: 'material-1' }) },
+          },
+        ]}
+      />
+    </PlatformProvider>
+  ),
 }
 
 function WithOperationErrorStory() {

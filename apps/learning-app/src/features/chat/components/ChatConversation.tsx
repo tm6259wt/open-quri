@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, type ReactNode } from 'react'
+import { Fragment, useState, useRef, useCallback, type ReactNode } from 'react'
 import {
   ArrowUp,
   Check,
@@ -522,6 +522,16 @@ function UserMessage({
   )
 }
 
+function RestoredSteps({ steps }: Readonly<{ steps: ChatMessageItem['traceSteps'] }>) {
+  return steps?.map((step, i) =>
+    step.type === 'thought' ? (
+      <ThoughtStepCollapsible key={`thought-${i}`} content={step.content} />
+    ) : (
+      <ToolStepCollapsible key={step.toolCallId} step={step} />
+    )
+  )
+}
+
 // --- メインコンポーネント ---
 
 /** メインチャットと教材チャットで共有する会話 UI。 */
@@ -575,6 +585,15 @@ export function ChatConversation({
     (latest, message, index) => (message.role === 'instructor_question_status' ? latest : index),
     -1
   )
+
+  // 回答を受け取り終える前にアプリが終了すると、質問だけが保存されて会話の最後に残る
+  const lastMessage = messages[latestConversationMessageIndex]
+  const isAnswerInterrupted =
+    !isLoading &&
+    !error &&
+    lastMessage?.role === 'user' &&
+    lastMessage.sequenceId != null &&
+    lastMessage.id !== editingMessageId
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -667,18 +686,25 @@ export function ChatConversation({
                     }
                     if (msg.role === 'user') {
                       return (
-                        <UserMessage
-                          key={msg.id}
-                          message={msg}
-                          isEditing={editingMessageId === msg.id}
-                          editDraft={editDraft}
-                          actionsDisabled={isLoading || isSwitchingVersion}
-                          onStartEdit={msg.sequenceId != null ? onStartEditMessage : undefined}
-                          onEditDraftChange={onEditDraftChange}
-                          onCancelEdit={onCancelEdit}
-                          onSubmitEdit={onSubmitEdit}
-                          onSwitchVersion={onSwitchVersion}
-                        />
+                        <Fragment key={msg.id}>
+                          <UserMessage
+                            message={msg}
+                            isEditing={editingMessageId === msg.id}
+                            editDraft={editDraft}
+                            actionsDisabled={isLoading || isSwitchingVersion}
+                            onStartEdit={msg.sequenceId != null ? onStartEditMessage : undefined}
+                            onEditDraftChange={onEditDraftChange}
+                            onCancelEdit={onCancelEdit}
+                            onSubmitEdit={onSubmitEdit}
+                            onSwitchVersion={onSwitchVersion}
+                          />
+                          {/* 回答の途中で止まった質問には、それまでに終わったステップだけが残る */}
+                          {hasRestoredSteps && (
+                            <div className="flex flex-col gap-2">
+                              <RestoredSteps steps={msg.traceSteps} />
+                            </div>
+                          )}
+                        </Fragment>
                       )
                     }
                     return (
@@ -688,16 +714,7 @@ export function ChatConversation({
                             {/* 復元されたトレースステップ（スレッド再開時）またはストリーミング中のツールステップ */}
                             {(hasRestoredSteps || liveToolSteps.length > 0) && (
                               <div className="mb-2 flex flex-col gap-2">
-                                {msg.traceSteps?.map((step, i) =>
-                                  step.type === 'thought' ? (
-                                    <ThoughtStepCollapsible
-                                      key={`thought-${i}`}
-                                      content={step.content}
-                                    />
-                                  ) : (
-                                    <ToolStepCollapsible key={step.toolCallId} step={step} />
-                                  )
-                                )}
+                                <RestoredSteps steps={msg.traceSteps} />
                                 {liveToolSteps.map((step) => (
                                   <ToolStepCollapsible key={step.toolCallId} step={step} />
                                 ))}
@@ -774,6 +791,9 @@ export function ChatConversation({
                         ))}
                       </div>
                     )}
+                  {isAnswerInterrupted && (
+                    <p className="text-sm text-muted-foreground">{t('chat_answer_interrupted')}</p>
+                  )}
                   {/* 最初のトークン待ちも phase=null で表示し、応答ターン完了まで進行中表示を途切れさせない */}
                   {isLoading && <StreamingStatus phase={streamingStatus?.phase ?? null} />}
                 </div>

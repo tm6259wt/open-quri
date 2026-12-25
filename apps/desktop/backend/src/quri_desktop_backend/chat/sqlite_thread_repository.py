@@ -1,6 +1,6 @@
-"""SqliteThreadRepository - SQLite による ThreadRepository 実装
+"""会話を、デスクトップ版の DB に保存する
 
-threads・sequences・messages の表は、DB を持つアプリが作る。アプリごとに DB の移行のしかたが違うため、ここでは作らない。
+threads・sequences・messages の表は storage/ の移行が作る。
 """
 
 import asyncio
@@ -326,6 +326,16 @@ class SqliteThreadRepository(ThreadRepository):
             parent,
         )
 
+    async def save_sequence(self, thread_external_id: ThreadId, sequence: Sequence) -> None:
+        """作成済みの sequence に付いた回答とトレースを、1 つのトランザクションで保存する
+
+        書くのは回答とトレースだけで、保存済みの回答の評価や、表示中の枝は変えない。
+
+        Raises:
+            ThreadNotFoundError: sequence が存在しないか、当該スレッドに属さない場合
+        """
+        return await self._run(self._save_sequence_sync, thread_external_id.value, sequence)
+
     @override
     async def get_ancestor_path(
         self, thread_external_id: ThreadId, sequence_id: SequenceId, user_sub: UserId
@@ -622,37 +632,7 @@ class SqliteThreadRepository(ThreadRepository):
             seq_internal_id = seq_row["id"]
 
             # messages 挿入
-            saved_messages: list[Message] = []
-            for msg in messages:
-                # UUID(int=0) はマジック値 → 新規採番（Protocol 互換）
-                if msg.id.value == UUID(int=0):
-                    m_eid = str(uuid4())
-                else:
-                    m_eid = str(msg.id.value)
-                self._conn.execute(
-                    "INSERT INTO messages "
-                    "(external_id, sequence_id, role, content, citations, msg_references, sent_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        m_eid,
-                        seq_internal_id,
-                        msg.role.value,
-                        msg.content,
-                        _citations_to_json(msg.citations),
-                        _references_to_json(msg.references),
-                        msg.sent_at.isoformat(),
-                    ),
-                )
-                saved_messages.append(
-                    Message(
-                        id=MessageId(value=UUID(m_eid)),
-                        role=msg.role,
-                        content=msg.content,
-                        sent_at=msg.sent_at,
-                        references=msg.references,
-                        citations=msg.citations,
-                    )
-                )
+            saved_messages = [self._insert_message(seq_internal_id, msg) for msg in messages]
 
             # 表示中の枝の末端（current_leaf）を新 sequence へ進める。
             last_at = saved_messages[-1].sent_at.isoformat() if saved_messages else None
@@ -689,6 +669,60 @@ class SqliteThreadRepository(ThreadRepository):
             sibling_count=len(sibling_ids),
             sibling_ids=sibling_ids,
         )
+
+    def _insert_message(self, sequence_internal_id: int, message: Message) -> Message:
+        # UUID(int=0) はマジック値 → 新規採番（Protocol 互換）
+        external_id = uuid4() if message.id.value == UUID(int=0) else message.id.value
+        self._conn.execute(
+            "INSERT INTO messages "
+            "(external_id, sequence_id, role, content, citations, msg_references, sent_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                str(external_id),
+                sequence_internal_id,
+                message.role.value,
+                message.content,
+                _citations_to_json(message.citations),
+                _references_to_json(message.references),
+                message.sent_at.isoformat(),
+            ),
+        )
+        return Message(
+            id=MessageId(value=external_id),
+            role=message.role,
+            content=message.content,
+            sent_at=message.sent_at,
+            references=message.references,
+            citations=message.citations,
+        )
+
+    def _save_sequence_sync(self, thread_external_id: UUID, sequence: Sequence) -> None:
+        with self._conn:  # BEGIN / COMMIT / ROLLBACK
+            row = self._conn.execute(
+                "SELECT s.id, s.thread_id FROM sequences s JOIN threads t ON s.thread_id = t.id "
+                "WHERE s.external_id = ? AND t.external_id = ?",
+                (str(sequence.id.value), str(thread_external_id)),
+            ).fetchone()
+            if row is None:
+                raise ThreadNotFoundError(ThreadId(value=thread_external_id))
+            self._conn.execute(
+                "UPDATE sequences SET trace_steps = ?, updated_at = ? WHERE id = ?",
+                (_trace_to_json(sequence.trace), _now_str(), row["id"]),
+            )
+            answer = sequence.answer
+            if answer is None or self._is_saved_message(answer.id):
+                return
+            self._insert_message(row["id"], answer)
+            self._conn.execute(
+                "UPDATE threads SET updated_at = ? WHERE id = ?",
+                (answer.sent_at.isoformat(), row["thread_id"]),
+            )
+
+    def _is_saved_message(self, message_id: MessageId) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM messages WHERE external_id = ?", (str(message_id.value),)
+        ).fetchone()
+        return row is not None
 
     def _external_id_of_sequence(self, internal_id: int | None) -> UUID | None:
         if internal_id is None:

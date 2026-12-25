@@ -227,6 +227,7 @@
   "chat_instructor_question_status_answered": "The instructor replied",
   "chat_instructor_question_panel_waiting": "Awaiting reply",
   "chat_instructor_question_panel_answered": "Answered",
+  "chat_answer_interrupted": "The answer stopped partway. To ask again, edit your message and resend it.",
   "chat_streaming_thinking": "Thinking...",
   "chat_streaming_verifying_figure": "Verifying the figure...",
   "chat_thought_step_title": "Thought through it",

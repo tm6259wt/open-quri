@@ -8,9 +8,10 @@ export const checkedDocument = (html: string) => buildFrameDocument(html, { chec
 
 /** HTML教材の検査を頼み、開いた検査用のウィンドウを返す。source は親のページ（host.html）がそのまま枠の srcdoc にする */
 export async function openHtmlCheckWindow(running: RunningApp, source: string): Promise<Page> {
-  const opening = running.app.waitForEvent("window");
-  running.sendFromBackend({ event: "html_check", request_id: "check-1", html: source });
-  const page = await opening;
+  const [page] = await Promise.all([
+    running.app.waitForEvent("window"),
+    running.sendFromBackend({ event: "html_check", request_id: "check-1", html: source }),
+  ]);
   page.on("console", (message) =>
     running.consoleMessages.push(`[検査用のウィンドウ ${message.type()}] ${message.text()}`),
   );

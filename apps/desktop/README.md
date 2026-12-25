@@ -24,9 +24,12 @@ Electron の main（src/main/router.ts）
    └─ そのほかの /v1/*                    → クラウドの Quri。main が WorkOS のトークンを付ける
 ```
 
-バックエンドは、`packages/chat-core` と `apps/demo-api` のチャット・スレッドの API を、Pydantic AI の
-`openai-chatgpt` provider（Sign in with ChatGPT）で動かします。会話はバックエンドの SQLite に保存します（[DB と移行](#db-と移行)）。
+バックエンドは、learning-app の契約どおりのチャット・スレッド・フィードバックの API を自分で持ち、`packages/chat-core` の
+エンジンを Pydantic AI の `openai-chatgpt` provider（Sign in with ChatGPT）で動かします。会話はバックエンドの SQLite に保存します（[DB と移行](#db-と移行)）。
 講座・講義の名前は、main にクラウドへの取得を頼みます。
+
+バックエンドだけが落ちたときは、main が待っている要求をエラーで終わらせ、次の要求が来たときに起動し直します
+（起動のたびに落ちても、要求がなければ起動を繰り返しません）。
 
 クラウドの Quri のトークンは main だけが持ち、OS の暗号化（`safeStorage`）で保存します。ChatGPT の資格情報は
 バックエンドだけが持ちます。learning-app の画面には、どちらも渡しません。ログインとサインインは OS のブラウザで行います。
@@ -45,7 +48,7 @@ uv run --package quri-desktop-backend quri-desktop-backend generate-memory \
   --from-export /path/to/conversations.json --output /path/to/new-memory
 ```
 
-既定の保存先は`~/.quri/`です。既存ディレクトリは上書きしません。自動更新と回答時の参照は未接続です。
+既定の保存先は`~/.quri/`です。既存ディレクトリは上書きしません。回答時の参照は未接続です。回答後の増分更新は下記の試験設定でのみ有効になります。
 `--from-export`と`--output`には、ホームディレクトリ配下のパスだけを指定できます（シンボリックリンクは解決後の場所で判定）。exportは`.json`のみ読み込みます。
 ローカルDBは読み取り専用で、現在表示中の分岐だけを取得します。
 exportは`external_id`（UUID）、`title`、`messages`を持つ会話の配列です。
@@ -59,6 +62,57 @@ BQから取得した会話は、このコマンドではローカルDBへ取り�
 入力・生成物の容量上限を超えた場合や生成に失敗した場合は、切り捨てず失敗とします。
 ファイル群を一時ディレクトリに書き終えてから、保存先へまとめて反映します。
 
+## 学習メモリの増分更新（試験実装）
+
+初回生成済みのメモリに、指定したスレッドの未処理分を取り込みます。
+全ユーザー履歴を自動取得する更新は行いません。
+
+```bash
+uv run --package quri-desktop-backend quri-desktop-backend update-memory \
+  --thread-id 00000000-0000-0000-0000-000000000001
+# 合成会話など、明示した対象だけを処理する場合
+uv run --package quri-desktop-backend quri-desktop-backend update-memory \
+  --from-export /path/to/changed-threads.json --output /path/to/existing-memory
+```
+
+`--thread-id`は複数指定できます。JSONも対象スレッドの現在の表示経路を渡します。
+処理済みメッセージのハッシュと比較し、追加・編集された部分と直前の1往復だけをモデルへ送ります。
+アプリ側では対象スレッドの表示経路を読み込んで比較しますが、他のスレッドの本文は取得しません。
+更新対象に含めなかったスレッドを削除とは扱いません。
+
+モデルへ最初に渡す既存メモリは`memory.md`だけです。Agentが`read_detail`で関連する詳細を選んで取得し、
+保存不要か、概要・詳細の変更かを返します。概要だけの更新も受け付け、その場合の`details`は空辞書です。未読の既存詳細は上書きできません。
+無関係な詳細は保持し、新しいグループには索引更新を必須にします。通常取込ではグループの削除・改名は行いません。
+
+保存先の`.processing.json`に、スレッドID・タイトルとメッセージのハッシュを記録します。会話本文や独自の会話日時は保存しません。
+メモリと処理状態は同じディレクトリで反映し、保存成功後だけ処理済みにします。
+保存不要の判断も処理済みにし、Markdownが変わらなければinode・更新時刻を維持します。
+初回生成からの一括移行は未実装です。処理状態のないスレッドは、明示的に処理対象となった最初の1回に表示経路全体を取り込みます。
+
+### 回答後のバックグラウンド取込
+
+`QURI_DESKTOP_PERSONAL_MEMORY=1`をデスクトップ起動時の環境変数に指定すると有効になります。初回メモリは`~/.quri/`に別途生成してください。
+試験では、保存成功した回答を配信し終えた後、待機時間を設けずに更新ワーカーを起動します。
+これは比較検証用の実行条件であり、本運用の頻度・集約方法を確定するものではありません。通常起動では有効になりません。
+
+未完了のスレッドIDはローカルAPIの`db.sqlite`内の`memory_pending`に残します。既存の表示経路・題名の変更をSQLiteトリガーで検知し、会話更新と同じトランザクションで記録します。
+保存完了イベントのスレッド・会話版をHTTP応答ごとに保持し、最終bodyの送信成功後だけ配信済みと記録します。
+モデルの失敗・キャンセル後は、配信済みの版に限って次のHTTP応答完了時に再試行します。同じ版は3回の失敗で自動再試行を停止し、仕事は保持します。
+失敗回数はDBに保存するため再起動後も維持し、新しい発言・編集による版の更新でリセットします。キャンセルは失敗回数に含めません。
+別のGET・チャットの完了では、配信中の版を解禁しません。会話取得後にも版と世代番号を再確認し、生成中の追記を消しません。
+更新失敗はログへ記録し、配信済みの回答は失敗にしません。メモリを使った回答生成は行いません。
+
+### 保護と未実装の範囲
+
+ファイルロックで同時書き込みを拒否し、プロセス終了時にはOSがロックを解放します。手動編集を検知した場合は反映しません。
+管理対象外のファイルやシンボリックリンク、根拠・索引・容量が不整合な生成物は拒否します。
+反映時の例外では元のディレクトリへ戻し、復元自体に失敗した場合も退避先の原本を残します。
+ディレクトリ切替中の強制終了・OS障害時は、退避先からの手動復旧が必要になる場合があります。
+
+有効化前の会話の全体照合、削除・権限変更後の根拠の除去、定期整理、次の質問に対する鮮度制御は未実装です。
+更新待ちの表とトリガーはDB移行で作成するため、ワーカーの有効・無効によらず変更を記録します。再試行は次のHTTP応答後で、無操作時のタイマー起動はありません。
+配信未確認の仕事は次の正常な回答まで保持します。未公開の旧試作DB（`chat.sqlite`）の更新待ち形式は自動移行しません。既存メモリの移行方法と合わせて、運用方針の相談事項です。入力・取得量・出力の上限超過は切り捨てず失敗として残します。
+
 ## 用語
 
 画面の言葉と、コード・API の名前の対応です。
@@ -71,6 +125,7 @@ BQから取得した会話は、このコマンドではローカルDBへ取り�
 | テキスト教材 | markdown artifact（教材の種類 `markdown`） | `write_markdown_artifact`、`MarkdownArtifactPanel` |
 | スライドの 1 枚 | slide | `insert_slides`・`delete_slides`、結果の `slide_count`（枚数） |
 | 原稿 | source（スライドは Marp の Markdown） | 保存する側の `source`。API の応答では種類ごとに `markdown`（スライド・テキスト教材）か `html`（HTML教材） |
+| 手元のフォルダ（学ぶ人が選んだ、AI に読ませてよいフォルダ） | local folder | `LocalFolders`、`local_files/`、ツールの `list_local_files`・`read_local_file` |
 
 ## 起動
 
@@ -99,9 +154,29 @@ pnpm typecheck   # 型検査だけ
 1. **Quri にログイン**: OS のブラウザで WorkOS AuthKit が開きます。表示されたコードを確かめて承認してください
    （アクセストークンの期限が切れたら、更新用トークンで取り直します。取り直せないときだけログインし直します）
 2. **ChatGPT に接続**: **個人の Plus / Pro** のアカウントで「Quri Desktop」にプランの利用を許可してください。
-   組織のワークスペース（Business・Enterprise・Edu）は `3p_delegated_access_policy_denied` で断られることがあります
+   組織のワークスペース（Business・Enterprise・Edu）は `3p_delegated_access_policy_denied` で断られることがあります。
+   サインインの画面を閉じてしまったときは、ボタンを押し直すとやり直せます。待っているサインインの URL は準備画面に出るので、
+   別のブラウザで開くときはコピーして貼り付けてください。戻り先のポート（1455）をほかのアプリ（Codex など）が使っているときは、
+   そのアプリを閉じてから押し直してください
 
-資格情報は OS のアプリのデータの場所に保存します（mac では `~/Library/Application Support/` の下）。
+準備画面の「手元のフォルダ」で選んだフォルダにある PDF・PowerPoint（.pptx）・テキストのファイル（.txt・.md・
+ソースコード・設定ファイルなど）は、AI がツール（`list_local_files`・`read_local_file`）で探して読みます。
+フォルダは OS のダイアログで選んだものだけを足せます。選んだフォルダの一覧はバックエンドが `local-folders.json` に
+保存し、その外（`..` やシンボリックリンクの先）と、隠しファイル・隠しフォルダの中（`.env`・`.git` や、
+OS の属性で隠れている `AppData`・`~/Library` など）、アプリ自身のデータの場所（サインインの情報がある）は読みません。
+
+- PDF はページ、PowerPoint はスライド（本文・表・ノート）、テキストは行の番号を付けて返します。本文が（番号や見出しも
+  含めて）40,000 文字を超える手前で止め、続きの番号（`start`）を AI に伝えます。1 つのページ・スライド・行だけで超えるときは、
+  その中の続きの位置（`offset`）も伝えます
+- テキストは少しずつ読み、頼まれた範囲だけをメモリに載せます（大きいファイルや長い行でも、全体を読み込まない）
+- テキストかどうかは拡張子ではなく中身で見分けます。最後まで調べ、どこかに NUL を含むものはバイナリとして
+  一覧に出さず、読みません。文字コードは BOM（UTF-8・UTF-16）を見てから、UTF-8・EUC-JP・Shift_JIS（cp932）の順に試します
+- 一覧に出すのは 500 件までです。501 件目が見つかったところで探すのを止め、フォルダを絞るよう案内します
+- 図や画像の中の文字（スキャンした PDF など）は読みません
+- PDF と PowerPoint のテキストの取り出しには pypdf（BSD-3-Clause）と python-pptx（MIT）を使います
+
+資格情報は OS のアプリのデータの場所に保存します（mac では `~/Library/Application Support/Quri Desktop`、Windows では
+`%APPDATA%\Quri Desktop` の下）。
 
 ## DB と移行
 
@@ -140,24 +215,28 @@ Python で書く移行、表の作り直し（`ALTER TABLE` ではできない�
 ## テスト
 
 メインプロセスと preload の守りは、Chromium と Electron の挙動そのものに依るので、実物の Electron で確かめます。
+準備画面の操作も、画面・preload・メインプロセスを通した動きを同じ方法で確かめます。
 ビルドした本体を起動し、画面の親のページとバックエンドだけを差し替える結合テストです。
 
 ```bash
-pnpm test:integration   # ビルドしてから、実物の Electron で守りを確かめる（初回は Electron 本体を取得する）
+pnpm test:integration   # ビルドしてから、実物の Electron で守りと準備画面を確かめる（初回は Electron 本体を取得する）
 ```
 
 テストは実装の隣ではなく `integration/` に置きます。
 
 ```
 integration/
-  guards.test.ts   … テスト（describe と it）
-  helpers/         … テストから import する TypeScript（本体の起動、手元の受け口、枠の中で動かす攻め手と結果の集め方）
-  pages/           … テストが読み込ませる・起動する置き物（親のページ、file: の枠、バックエンドの代わり）
+  guards.test.ts          … 守りのテスト（describe と it）
+  setup.test.ts           … 準備画面の ChatGPT へのサインイン
+  setup-folders.test.ts   … 準備画面の手元のフォルダ（OS のダイアログは戻り値だけを差し替える）
+  helpers/                … テストから import する TypeScript（本体の起動、手元の受け口、枠の中で動かす攻め手と結果の集め方）
+  pages/                  … テストが読み込ませる・起動する置き物（親のページ、file: の枠、バックエンドの代わり）
 ```
 
 テストは、ビルドした本体（`out/`）をそのまま起動します。本体の設定を写した別のメインプロセスは持たないので、
 `main.ts` や preload から守りを外すとテストが落ちます。変えるのは本体の外側だけです。learning-app のビルドの代わりに
-枠からの知らせを並べるだけのページを `app://quri` で配り、Python のバックエンドの代わりに何もしないプログラムを動かします。
+枠からの知らせを並べるだけのページを `app://quri` で配り、Python のバックエンドの代わりに、要求にすぐ「終わり」を返すプログラムを動かします。
+手元のフォルダの一覧は覚えて返し、ChatGPT へのサインインは待たせておいて、テストが送る 1 行で進めます。
 本体が捕まえなかった例外と受け手のない reject は、ウィンドウが開かないまま止まる代わりにすぐ終わらせます（`pages/exit-on-uncaught.cjs`）。
 
 本体の配置（`out/` の隣の `web-dist` と `backend`）は、一時のフォルダに写します（`helpers/staged-app.ts`）。
@@ -213,7 +292,6 @@ TypeScript、learning-app、Python（`scripts/build-backend.sh`）の順にビ�
 
 - `Contents/Resources/python`: 単体で動く Python（python-build-standalone）に、バックエンドのロックファイルどおりの依存と
   バックエンドを入れたもの
-- `Contents/Resources/demo-api`: バックエンドが使う demo-api の部品
 - `Contents/Resources/web-dist`: learning-app のビルド
 - `Contents/Resources/config.json`（任意）: 接続先の設定。キーは環境変数と同じ。リポジトリには置かず、ビルドする側が
   `build/config.json` を用意する（Finder から起動したアプリには環境変数が渡らないため）
@@ -230,6 +308,58 @@ electron-builder は依存を調べるために `pnpm` コマンドを呼ぶの�
 - 公証: 環境変数 `APPLE_KEYCHAIN_PROFILE` に、`xcrun notarytool store-credentials` で登録した資格情報の名前を渡すと、
   electron-builder がアプリを公証します。dmg の公証と staple は、ビルドする側で行います
 
+## 配布用のアプリを作る（Windows・x64）
+
+```bash
+pnpm dist:win   # release/Quri Desktop Setup <版>.exe を作る（署名しない）
+```
+
+Windows の上で、**Git Bash から**実行します（`scripts/build-backend.sh` を Git Bash で動かすため）。uv と Node.js 24、
+pnpm が要ります。同梱するものは mac と同じで、アプリの `resources` の下に置きます。同梱する Python は Windows 向けの
+もの（`resources/python/python.exe`）で、作ったあとに同梱物だけで読み込めるかを確かめます。
+
+CI では、デスクトップ版の Electron かバックエンドが変わった PR（draft を除く）と main への push で、Windows のランナーが
+バックエンドのテストを流し、インストーラーを作ります（`.github/workflows/desktop-windows.yml`）。インストーラーは、
+その実行の Artifacts の `quri-desktop-windows` から取り出せます（7 日で消えます）。
+
+- 署名しないので、起動するときに SmartScreen が警告を出す。ほかの PC に配るには Windows のコード署名が要る
+- CI のインストーラーは接続先の設定（`config.json`）を同梱しない。確かめる人が下の手順で置く
+
+## Windows の実機で確かめる
+
+CI で作ったインストーラーで、起動・ログイン・チャット・教材の生成を確かめる手順です。Windows 11（x64）の PC と、
+接続先の設定と、ChatGPT の個人の Plus / Pro のアカウントを用意します。
+
+1. **入れる**: CI の実行の Artifacts から `quri-desktop-windows` を取り出し、`Quri Desktop Setup <版>.exe` を実行する。
+   SmartScreen の警告が出たら「詳細情報」→「実行」を選ぶ
+2. **接続先を設定する**: インストール先（スタートメニューの「Quri Desktop」を右クリックし、「ファイルの場所を開く」で
+   たどれる。既定では `%LOCALAPPDATA%\Programs` の下）の `resources` に、`config.json` を置く。キーは「起動」の環境変数と
+   同じ（`{"QURI_CLOUD_API_URL": "...", ...}`）
+3. **起動**: スタートメニューから「Quri Desktop」を起動する
+   - [ ] 準備画面が開き、接続先の設定のエラーが出ない
+   - [ ] コンソールの黒いウィンドウが開かない（タスクマネージャーでは「Quri Desktop」の下に `python.exe` が動いている）
+4. **ログイン**: 「ブラウザで Quri にログイン」を押し、OS のブラウザでコードを確かめて承認する
+   - [ ] 準備画面が「ログイン済み」になる
+   - [ ] アプリを終了して起動し直しても「ログイン済み」のまま（ログイン情報を Windows のアカウントの鍵で暗号化して保存できている）
+5. **ChatGPT に接続**: 「ChatGPT に接続」を押し、OS のブラウザでプランの利用を許可する
+   - [ ] 準備画面に接続済みと出る
+6. **チャット**: 「Quri を開く」を押し、講座を開いて日本語で質問する
+   - [ ] 回答が少しずつ表示され、文字化けしない
+   - [ ] アプリを起動し直しても、会話（スレッド）が残っている
+7. **教材の生成**: チャットで、スライド・HTML の教材・テキストの教材をそれぞれ作ってもらう
+   - [ ] 作った教材が一覧に出て、開くと中身が表示される
+8. **終了**: ウィンドウを閉じる
+   - [ ] タスクマネージャーに「Quri Desktop」と `python.exe` が残らない
+
+うまく動かないときは、PowerShell から次のように起動すると、メインプロセスとバックエンドのログ（`[backend]` で始まる行）を
+ファイルに残せます。
+
+```powershell
+Start-Process -FilePath "<インストール先>\Quri Desktop.exe" -RedirectStandardError "$env:TEMP\quri-desktop.log" -Wait
+```
+
+会話・教材・ChatGPT の資格情報は `%APPDATA%\Quri Desktop` にあります。
+
 ## 試作での回避（製品では直すもの）
 
 - **教材検索なし**: クラウドに、AI が教材を検索するための API がまだないため、回答は講座名・講義名を踏まえた一般知識
@@ -237,8 +367,3 @@ electron-builder は依存を調べるために `pnpm` コマンドを呼ぶの�
   ヘッダーを足している（製品では配信元の CORS にアプリのオリジンを足すか、main 経由で取得する）
 - **PDF の表示部品**: material-viewer が `//unpkg.com/...` から読むため、main が app://unpkg.com を https に回している
   （製品では部品を同梱する）
-- **demo-api の利用（暫定）**: チャット・スレッド・フィードバックの API（ルーター）に、learning-app の
-  動作確認用の demo-api の部品を流用している（会話の保存は、DB をデスクトップ版が持ち、
-  読み書きを `packages/chat-core` の `SqliteThreadRepository` で demo-api と共有する）。demo-api はパッケージとしてインストールできないため、バックエンドが
-  パスを通して読み込み、配布用のアプリにはその部品を同梱している（製品では、この部分を demo-api から独立した
-  パッケージに切り出し、demo-api とデスクトップアプリの両方から使う）

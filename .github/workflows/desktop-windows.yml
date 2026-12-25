@@ -1,0 +1,59 @@
+name: Desktop (Windows)
+
+# ci.yml から呼ばれ、デスクトップ版（Electron と Python のバックエンド）を Windows のランナーで確かめる
+on:
+  workflow_call:
+
+jobs:
+  # 標準入出力の文字コード・改行や、パイプの読み方など、OS によって振る舞いが違うところを Windows の上で確かめる
+  backend-tests:
+    name: Backend Tests (desktop, Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop/backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: ./.github/actions/setup-uv
+
+      - name: Install project dependencies
+        run: uv sync --locked --no-build --all-extras
+
+      - name: Execute test suite
+        run: uv run --locked --no-build pytest
+
+  # 配布用のインストーラーを作り、実機で確かめる人が CI から取り出せるようにする
+  build:
+    name: Build Installer (desktop, Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-uv
+
+      # Git Bash から流すので、pnpm のスクリプトの中の bash も Git Bash になる（scripts/build-backend.sh は Git Bash で動かす）
+      - name: Build installer
+        run: pnpm --filter desktop dist:win
+
+      - name: Upload installer
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: quri-desktop-windows
+          path: apps/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 7

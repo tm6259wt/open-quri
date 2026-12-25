@@ -247,7 +247,7 @@ describe('Annotations API Handler', () => {
       expect(updated.kind).toBe('note')
     })
 
-    it('存在しない注釈は 404', async () => {
+    it('存在しない付箋は 404', async () => {
       const response = await send('PATCH', `/v1/notes/${ID_1}`, { body: '新' })
 
       expect(response.status).toBe(404)
@@ -288,7 +288,7 @@ describe('Annotations API Handler', () => {
       expect(await list(PDF_MATERIAL)).toEqual([])
     })
 
-    it('存在しない注釈は 404', async () => {
+    it('存在しない付箋は 404', async () => {
       expect((await send('DELETE', `/v1/notes/${ID_1}`)).status).toBe(404)
     })
 

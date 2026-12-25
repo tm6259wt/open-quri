@@ -78,6 +78,41 @@ export function useChatStream(trackingThreadId?: string) {
     [client]
   )
 
+  /** 接続が切れたあとに会話を取り直し、送った質問が保存されていれば、保存された会話を表示して true を返す */
+  const showSavedQuestion = useCallback(
+    async (threadId: string, question: string, signal: AbortSignal): Promise<boolean> => {
+      try {
+        const { data } = await client.GET('/v1/threads/{thread_id}', {
+          params: { path: { thread_id: threadId } },
+          signal,
+        })
+        if (!data) return false
+        const saved = data.messages.find(
+          (message) =>
+            message.role === 'user' && message.sequence_id === data.current_leaf_sequence_id
+        )
+        if (saved?.content !== question) return false
+        const shown = useChatStore.getState().threads.get(threadId)?.messages ?? []
+        if (shown.some((message) => message.sequenceId === saved.sequence_id)) return false
+        useChatStore
+          .getState()
+          .setMessages(
+            threadId,
+            restoreReferenceLabels(
+              data.messages.map(serverMessageToStore),
+              collectKnownReferenceLabels(shown)
+            ),
+            data.current_leaf_sequence_id ?? null
+          )
+        return true
+      } catch (err) {
+        console.error('接続が切れたあとの会話を取得できませんでした', err)
+        return false
+      }
+    },
+    [client]
+  )
+
   /** SSEストリーミングをバックグラウンドで実行する内部関数 */
   const streamInBackground = useCallback(
     async (
@@ -299,13 +334,16 @@ export function useChatStream(trackingThreadId?: string) {
         } else {
           const message = err instanceof Error ? err.message : String(err)
           const store = useChatStore.getState()
-          if (!receivedSequenceMetadata && !saveResultIsKnownUnsaved) {
+          if (receivedSequenceMetadata || saveResultIsKnownUnsaved) {
+            store.setThreadError(currentKey, message)
+            shouldRollbackEdit = !receivedSequenceMetadata
+          } else if (
+            !(await showSavedQuestion(currentKey, body.message as string, controller.signal))
+          ) {
             store.setVersionStateIsStale(currentKey, true)
             store.setThreadError(currentKey, t('chat_stream_save_result_unconfirmed'))
-          } else {
-            store.setThreadError(currentKey, message)
+            shouldRollbackEdit = true
           }
-          shouldRollbackEdit = !receivedSequenceMetadata
         }
       } finally {
         useChatStore.getState().discardStreamingTrace(currentKey)
@@ -315,7 +353,7 @@ export function useChatStream(trackingThreadId?: string) {
         // スレッド一覧をinvalidate
         await queryClient.invalidateQueries({ queryKey: ['get', '/v1/threads'] })
 
-        // サーバーに新 sequence が無いので枝を戻す。setMessages が error を消すため退避して再設定する
+        // サーバーが表示中とする枝も編集前のままなので、画面の枝を戻す。setMessages が error を消すため退避して再設定する
         if (editRollback && shouldRollbackEdit) {
           const rollbackError = useChatStore.getState().threads.get(currentKey)?.error ?? null
           useChatStore
@@ -327,7 +365,7 @@ export function useChatStream(trackingThreadId?: string) {
         }
       }
     },
-    [client, queryClient, platform]
+    [client, queryClient, platform, showSavedQuestion]
   )
 
   /** requestToken を即座に返し、SSE ストリーミングはバックグラウンドで実行する。 */

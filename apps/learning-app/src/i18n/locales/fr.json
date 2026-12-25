@@ -217,6 +217,7 @@
   "chat_instructor_question_status_answered": "L’enseignant a répondu",
   "chat_instructor_question_panel_waiting": "En attente de réponse",
   "chat_instructor_question_panel_answered": "Réponse reçue",
+  "chat_answer_interrupted": "La réponse s’est arrêtée en cours de route. Pour reposer la question, modifiez votre message et renvoyez-le.",
   "chat_streaming_thinking": "Réflexion en cours…",
   "chat_streaming_verifying_figure": "Vérification de la figure…",
   "chat_thought_step_title": "Réflexion terminée",

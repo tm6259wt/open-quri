@@ -1,0 +1,2 @@
+# Windows で checkout しても改行を LF のままにする（シェルスクリプトやテストの置き物が CRLF になると動かない・一致しない）
+* text=auto eol=lf

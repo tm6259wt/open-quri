@@ -36,7 +36,6 @@ const BUILT = [
 const STARTED = [
   "pyproject.toml",
   "uv.lock",
-  "apps/demo-api/src",
   "apps/desktop/backend/pyproject.toml",
   "apps/desktop/backend/src",
   "apps/desktop/integration/pages/exit-on-uncaught.cjs",

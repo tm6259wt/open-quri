@@ -11,6 +11,7 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from quri_desktop_backend import local_api
+from quri_desktop_backend.local_files.folders import LocalFolders
 
 
 async def _answer(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator[str]:
@@ -27,7 +28,11 @@ async def _no_check(_source: str) -> dict[str, Any]:
 
 def _api(data_dir: Path) -> FastAPI:
     return local_api.create_local_api(
-        data_dir=data_dir, cloud_get=_no_cloud, slide_check=_no_check, html_check=_no_check
+        data_dir=data_dir,
+        cloud_get=_no_cloud,
+        slide_check=_no_check,
+        html_check=_no_check,
+        local_folders=LocalFolders(data_dir / "local-folders.json"),
     )
 
 

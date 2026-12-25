@@ -217,6 +217,7 @@
   "chat_instructor_question_status_answered": "शिक्षक ने जवाब दे दिया है",
   "chat_instructor_question_panel_waiting": "जवाब का इंतज़ार है",
   "chat_instructor_question_panel_answered": "जवाब मिल गया",
+  "chat_answer_interrupted": "जवाब बीच में ही रुक गया। फिर से पूछने के लिए अपना संदेश संपादित करके दोबारा भेजें।",
   "chat_streaming_thinking": "सोच रहा है...",
   "chat_streaming_verifying_figure": "फ़िगर की जाँच हो रही है...",
   "chat_thought_step_title": "विचार कर लिया गया",

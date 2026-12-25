@@ -124,6 +124,13 @@ async def generate_memory(
         overview += f"- [{group.title}]({name})\n"
         files[name] = f"# {group.title}\n\n{render_notes(group.notes)}"
     files[OVERVIEW_FILE] = overview
+    validate_memory_size(files, limits=limits)
+    return GeneratedMemory(files, result.usage)
+
+
+def validate_memory_size(files: dict[str, str], *, limits: MemoryLimits) -> None:
+    """初回生成と増分更新で同じ容量制限を検証する。"""
+    encoder = tiktoken.get_encoding("o200k_base")
     sizes = {name: len(encoder.encode_ordinary(text)) for name, text in files.items()}
     if (
         sizes[OVERVIEW_FILE] > limits.overview_tokens
@@ -131,4 +138,3 @@ async def generate_memory(
         or sum(sizes.values()) > limits.total_tokens
     ):
         raise ValueError("出力が上限を超えています。成果物は保存していません。")
-    return GeneratedMemory(files, result.usage)

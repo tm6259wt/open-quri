@@ -70,6 +70,7 @@ class ChatStreamReducer:
         self._citations: list[SourceDocument] = []
         self._trace_steps: list[DomainTraceStep] = []
         self._tool_step_index: dict[str, int] = {}
+        self._finished_tool_call_ids: set[str] = set()
         self._usage: TokenUsage | None = None
 
     async def reduce(self, events: AsyncIterator[ChatEngineEvent]) -> AsyncIterator[ChatEvent]:
@@ -121,6 +122,7 @@ class ChatStreamReducer:
                             self._trace_steps[idx] = dataclasses.replace(existing, input=inp)
                     yield ToolInputAvailableEvent(tool_call_id=tc_id, tool_name=name, input=inp)
                 case ToolOutputAvailable(tool_call_id=tc_id, output=out):
+                    self._finished_tool_call_ids.add(tc_id)
                     idx = self._tool_step_index.get(tc_id)
                     if idx is not None:
                         existing = self._trace_steps[idx]
@@ -160,6 +162,25 @@ class ChatStreamReducer:
 
     def build_trace(self) -> Trace | None:
         """集約した trace ステップから Trace を構築する（ステップが無ければ None）"""
-        if not self._trace_steps:
+        return self._to_trace(self._trace_steps)
+
+    def build_finished_trace(self) -> Trace | None:
+        """まだ結果の届いていないツールを除いて Trace を構築する（ステップが無ければ None）
+
+        答え終える前に保存するときに使う。保存した記録には実行中を表す状態がなく、除かないと
+        途中で止まったツールが終わったように見えるため。
+        """
+        return self._to_trace(
+            [
+                step
+                for step in self._trace_steps
+                if not isinstance(step, ToolCallStep)
+                or step.tool_call_id in self._finished_tool_call_ids
+            ]
+        )
+
+    @staticmethod
+    def _to_trace(steps: list[DomainTraceStep]) -> Trace | None:
+        if not steps:
             return None
-        return Trace(id=TraceId(value=uuid4()), steps=tuple(self._trace_steps))
+        return Trace(id=TraceId(value=uuid4()), steps=tuple(steps))

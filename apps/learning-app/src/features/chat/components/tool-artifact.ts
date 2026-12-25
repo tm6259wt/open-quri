@@ -63,7 +63,11 @@ export function writtenArtifactOf(step: ToolStep): { artifact: Artifact; id: str
   return typeof id === 'string' ? { artifact: done.tool.artifact, id } : null
 }
 
-/** 教材のツールが、変更せずに断ったか */
+/** 教材のツールが、変更せずに終わったか。引数の誤りで受け付けなかった呼び出しは、結果が status のないエラーの文で届くので、saved でないことで決める */
 export function artifactToolRefused(step: ToolStep): boolean {
-  return resultOf(step)?.result.status === 'refused'
+  return (
+    artifactToolOf(step.toolName) !== null &&
+    step.status === 'completed' &&
+    resultOf(step)?.result.status !== 'saved'
+  )
 }

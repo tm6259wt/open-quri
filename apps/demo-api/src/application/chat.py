@@ -7,11 +7,13 @@ from typing import Protocol
 from uuid import uuid4
 
 from quri_chat_core.application.chat_engine import ChatEngine
+from quri_chat_core.application.chat_engine_event import ChatEngineEvent
 from quri_chat_core.application.chat_stream_event import (
     ChatEvent,
     PersistenceResultUnconfirmedError,
     StreamCompleted,
     ThreadConfirmed,
+    ToolOutputAvailableEvent,
 )
 from quri_chat_core.application.chat_stream_reducer import ChatStreamReducer
 from quri_chat_core.domain.entities.message import Message
@@ -19,6 +21,7 @@ from quri_chat_core.domain.entities.sequence import Sequence
 from quri_chat_core.domain.entities.thread import Thread
 from quri_chat_core.domain.errors import ThreadNotFoundError
 from quri_chat_core.domain.thread_repository import ThreadRepository
+from quri_chat_core.domain.trace.trace import Trace
 from quri_chat_core.domain.value_objects.context_reference import ContextReference
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
@@ -66,6 +69,34 @@ class TraceRecorder(Protocol):
         ...
 
 
+class ChatRepository(ThreadRepository, Protocol):
+    """質問を先に保存し、答え終えてから回答を足せるスレッドリポジトリ"""
+
+    async def add_answer(
+        self,
+        thread_external_id: ThreadId,
+        sequence_id: SequenceId,
+        answer: Message,
+        trace: Trace | None,
+    ) -> None:
+        """質問だけで作った sequence に、回答とトレースを足す
+
+        Raises:
+            ThreadNotFoundError: sequence が存在しないか、当該スレッドに属さない場合
+        """
+        ...
+
+    async def save_trace(
+        self, thread_external_id: ThreadId, sequence_id: SequenceId, trace: Trace | None
+    ) -> None:
+        """sequence のトレースを置き換える
+
+        Raises:
+            ThreadNotFoundError: sequence が存在しないか、当該スレッドに属さない場合
+        """
+        ...
+
+
 class ChatUseCase:
     """LLM チャットストリーミングユースケース（認可チェック・宿題検出なし）
 
@@ -76,7 +107,7 @@ class ChatUseCase:
 
     def __init__(
         self,
-        repository: ThreadRepository,
+        repository: ChatRepository,
         engine: ChatEngine,
         scope_resolver: ScopeResolver,
         trace_recorder: TraceRecorder | None = None,
@@ -103,7 +134,9 @@ class ChatUseCase:
         """チャットストリーミングを実行する。
 
         イベント順序は ThreadConfirmed → delta* → StreamCompleted。
-        delta はリアルタイム配信し、DB保存はストリーミング完了後に行う。
+        質問は回答を作り始める前に、ツールの記録はツールが終わるたびに、回答は作り終えたあとに
+        保存する。回答の途中でアプリが終了しても（後始末の動かない強制終了でも）質問が残り、
+        ツールが作った教材を会話から開けるようにするため。
 
         Args:
             input_data: チャット入力データ（resolved_scopeを含む）
@@ -115,7 +148,7 @@ class ChatUseCase:
         Raises:
             ThreadNotFoundError: thread_idが存在しない、または``SequenceParent``の親が
                 不在・別スレッドの場合。HTTP 404はpresentationの事前検証が返し、
-                ここは非HTTP呼び出し元への防御となる。永続化前なので部分保存は起きない。
+                ここは非HTTP呼び出し元への防御となる。
         """
         # 1. スレッド取得または新規作成
         thread: Thread
@@ -137,53 +170,63 @@ class ChatUseCase:
             thread = found
             history = await self._build_history(thread, input_data)
 
-        # 2. ThreadConfirmed イベントを先行配信
-        yield ThreadConfirmed(thread_id=thread.id)
-
-        # 3. LLM ストリーミング応答を ChatEvent へ再構成しつつ集約（chat-core の共有 reducer）
-        reducer = ChatStreamReducer()
-        if self._trace_recorder is not None:
-            self._trace_recorder.begin()
-        async for event in reducer.reduce(
-            self._engine.stream_response(
-                input_data.message, history, resolved_scope=input_data.resolved_scope
-            )
-        ):
-            yield event
-
-        # 4. ストリーミング完了後に DB 永続化（app 固有のトランザクション）
-        now = datetime.now(UTC)
-        # SQLite は gen_random_uuid 非対応のため全メッセージ事前採番
+        # 2. 質問を保存（SQLite は gen_random_uuid 非対応のため ID は事前採番）
         user_message = Message(
             id=MessageId(value=uuid4()),
             role=MessageRole.USER,
             content=input_data.message,
-            sent_at=now,
+            sent_at=datetime.now(UTC),
             references=input_data.references,
-        )
-        assistant_message = Message(
-            id=assistant_message_id,
-            role=MessageRole.ASSISTANT,
-            content=reducer.full_response,
-            sent_at=now,
-            citations=reducer.citations,
         )
         sequence = await self._repository.add_sequence_with_messages(
             thread_external_id=thread.id,
-            messages=(user_message, assistant_message),
-            trace=reducer.build_trace(),
+            messages=(user_message,),
             parent=input_data.parent,
         )
+
+        # 3. ThreadConfirmed イベントを先行配信
+        yield ThreadConfirmed(thread_id=thread.id)
+
+        reducer = ChatStreamReducer()
+        try:
+            # 4. LLM ストリーミング応答を ChatEvent へ再構成しつつ集約（chat-core の共有 reducer）
+            if self._trace_recorder is not None:
+                self._trace_recorder.begin()
+            engine_events = self._engine.stream_response(
+                input_data.message, history, resolved_scope=input_data.resolved_scope
+            )
+            async for event in self._save_finished_tools(
+                reducer, engine_events, thread.id, sequence.id
+            ):
+                yield event
+
+            # 5. ストリーミング完了後に回答を保存
+            assistant_message = Message(
+                id=assistant_message_id,
+                role=MessageRole.ASSISTANT,
+                content=reducer.full_response,
+                sent_at=datetime.now(UTC),
+                citations=reducer.citations,
+            )
+            await self._repository.add_answer(
+                thread.id, sequence.id, assistant_message, reducer.build_trace()
+            )
+        except Exception:
+            # 編集に失敗すると画面は編集前の枝へ戻る。次の質問を同じ枝につなぐため、保存側も戻す
+            if input_data.parent is not None and thread.current_leaf_sequence_id is not None:
+                await self._repository.set_active_sequence(
+                    thread.id, thread.current_leaf_sequence_id, input_data.user_sub
+                )
+            raise
         if self._trace_recorder is not None:
             self._trace_recorder.complete(thread_id=thread.id, sequence_id=sequence.id)
         try:
             if sequence.sibling_ids is None:
                 raise ValueError("Saved sequence is missing sibling metadata")
 
-            # 5. 完了イベント。作成した sequence の分岐メタデータを載せ、クライアントが
-            # スレッド詳細を取り直さずに編集・バージョン切替を始められるようにする。
+            # 6. 完了イベント（取り直さずに編集・バージョン切替できるよう、分岐メタデータを載せる）
             completed = StreamCompleted(
-                message_id=sequence.messages[1].id,
+                message_id=assistant_message.id,
                 sequence_id=sequence.id,
                 citations=reducer.citations,
                 parent_sequence_id=sequence.parent_sequence_id,
@@ -194,6 +237,21 @@ class ChatUseCase:
                 "Saved chat sequence could not be represented as a completion event"
             ) from exc
         yield completed
+
+    async def _save_finished_tools(
+        self,
+        reducer: ChatStreamReducer,
+        engine_events: AsyncIterator[ChatEngineEvent],
+        thread_id: ThreadId,
+        sequence_id: SequenceId,
+    ) -> AsyncIterator[ChatEvent]:
+        """応答を再構成しながら、ツールが終わるたびにそれまでの記録を保存する"""
+        async for event in reducer.reduce(engine_events):
+            if isinstance(event, ToolOutputAvailableEvent):
+                await self._repository.save_trace(
+                    thread_id, sequence_id, reducer.build_finished_trace()
+                )
+            yield event
 
     def _generate_title(self, message: str, max_length: int = 50) -> str:
         """メッセージからスレッドタイトルを生成する"""

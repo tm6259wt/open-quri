@@ -80,3 +80,11 @@ class InvalidFeedbackTargetError(Exception):
         self.message_id = message_id
         self.reason = reason
         super().__init__(f"Invalid feedback target (message_id={message_id}): {reason}")
+
+
+class InvalidAnswerError(Exception):
+    """シーケンスの回答にできないメッセージ（assistant 以外のロール、2 つめの回答）"""
+
+    def __init__(self, sequence_id: SequenceId, reason: str):
+        self.sequence_id = sequence_id
+        super().__init__(f"Invalid answer (sequence_id={sequence_id}): {reason}")

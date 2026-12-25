@@ -7,10 +7,10 @@ from quri_desktop_backend.slides.deck_text import as_slide, join_slides, split_s
 
 FRONT = "---\nmarp: true\ntheme: meridian\n---\n"
 
-# 区切りの行やコードブロックの囲みにならない、ふつうの行
+# 普通の本文として始め、閉じない数式・コメント・フェンスを別スライドへ持ち越さない。
 plain_line = st.text(
     alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\r\n"), max_size=20
-).filter(lambda line: line.strip() != "---" and not line.lstrip(" ").startswith(("```", "~~~")))
+).map(lambda line: "本文 " + line)
 
 
 # 中に区切りと同じ「---」の行や、外側より短いフェンスを含みうるコードブロック（外側は 3〜5 文字の ` か ~）

@@ -1,4 +1,4 @@
-"""読み込み元に依存しない、学習メモリ生成への会話入力。"""
+"""読み込み元に依存しない、学習メモリの会話入力と処理状態。"""
 
 from datetime import datetime
 from typing import Literal
@@ -22,3 +22,8 @@ class MemoryConversation(BaseModel, frozen=True):
     external_id: UUID
     title: str
     messages: tuple[MemoryMessage, ...]
+
+
+class ProcessedThread(BaseModel, frozen=True):
+    title: str
+    messages: tuple[str, ...]

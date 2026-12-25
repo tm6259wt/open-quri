@@ -10,13 +10,40 @@ function element<T extends HTMLElement>(id: string): T {
 function quriStatusText(signedIn: boolean, loginUnreadable: boolean): string {
   if (signedIn) return "ログイン済み";
   if (loginUnreadable) {
-    return "保存したログイン情報を読めませんでした（キーチェーンの使用が許可されなかったなど）。もう一度ログインしてください。";
+    return "保存したログイン情報を読めませんでした（mac でキーチェーンの使用が許可されなかったなど）。もう一度ログインしてください。";
   }
   return "ログインしていません";
 }
 
+function renderFolders(folders: string[]): void {
+  const items = folders.map((folder) => {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "url";
+    name.textContent = folder;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "外す";
+    remove.addEventListener("click", () => void run(remove, () => bridge.removeFolder(folder)));
+    item.append(name, remove);
+    return item;
+  });
+  element("folders").replaceChildren(...items);
+}
+
 async function refresh(): Promise<void> {
-  const { quriSignedIn, quriLoginUnreadable, chatgpt } = await bridge.status();
+  element("retry").hidden = true;
+  let status: SetupStatus;
+  try {
+    status = await bridge.status();
+  } catch (error) {
+    // 状態がわからないとどのボタンも出せないので、確かめ直すボタンを出す
+    showError(error);
+    element("retry").hidden = false;
+    return;
+  }
+  const { quriSignedIn, quriLoginUnreadable, chatgpt, folders } = status;
+  renderFolders(folders);
   element("quri-status").textContent = quriStatusText(quriSignedIn, quriLoginUnreadable);
   element("quri-login").hidden = quriSignedIn;
   element("chatgpt-status").textContent = chatgpt.signed_in
@@ -71,18 +98,52 @@ bridge.onQuriCode((code, url) => {
   element("quri-url").textContent = url;
 });
 
-element("quri-login").addEventListener("click", () => void quriLogin());
-element("quri-copy").addEventListener("click", () => {
-  void bridge.copyQuriLoginUrl().then(() => {
-    const button = element("quri-copy");
-    button.classList.add("copied");
-    setTimeout(() => button.classList.remove("copied"), 1200);
-  });
+// Quri と同じく、待つ間もボタンを押せるままにし、押し直したらやり直す（前のサインインはバックエンドが止める）
+let chatgptLoginRun = 0;
+async function chatgptLogin(): Promise<void> {
+  const current = ++chatgptLoginRun;
+  element("error").textContent = "";
+  element("chatgpt-url-row").hidden = true;
+  try {
+    await bridge.chatgptLogin();
+  } catch (error) {
+    if (current === chatgptLoginRun) showError(error);
+  } finally {
+    if (current === chatgptLoginRun) {
+      element("chatgpt-retry").hidden = true;
+      element("chatgpt-url-row").hidden = true;
+      await refresh();
+    }
+  }
+}
+
+bridge.onChatgptUrl((url) => {
+  element("chatgpt-retry").hidden = false;
+  element("chatgpt-url-row").hidden = false;
+  element("chatgpt-url").textContent = url;
 });
-const chatgptLogin = element<HTMLButtonElement>("chatgpt-login");
-chatgptLogin.addEventListener("click", () => void run(chatgptLogin, () => bridge.chatgptLogin()));
+
+function copyButton(id: string, copy: () => Promise<void>): void {
+  element(id).addEventListener("click", () => {
+    void copy().then(() => {
+      const button = element(id);
+      button.classList.add("copied");
+      setTimeout(() => button.classList.remove("copied"), 1200);
+    });
+  });
+}
+
+element("quri-login").addEventListener("click", () => void quriLogin());
+copyButton("quri-copy", () => bridge.copyQuriLoginUrl());
+element("chatgpt-login").addEventListener("click", () => void chatgptLogin());
+copyButton("chatgpt-copy", () => bridge.copyChatgptLoginUrl());
+const addFolder = element<HTMLButtonElement>("add-folder");
+addFolder.addEventListener("click", () => void run(addFolder, () => bridge.addFolder()));
 element("open-app").addEventListener("click", () => void bridge.openApp());
 
-refresh().catch((error: Error) => {
-  element("error").textContent = error.message;
+element("retry").addEventListener("click", () => {
+  element("error").textContent = "";
+  void refresh();
 });
+
+void refresh();

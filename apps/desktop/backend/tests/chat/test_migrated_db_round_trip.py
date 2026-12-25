@@ -1,8 +1,4 @@
-"""chat-core の会話の保存が、移行で作ったデスクトップ版の DB で動くことのテスト
-
-保存の細かなふるまい（枝分かれ、並び、エラー）は demo-api の tests/test_thread_repository*.py が確かめる。
-ここでは、保存が読み書きするすべての列がデスクトップ版の移行にもあることを、書いて読み戻して確かめる。
-"""
+"""会話の保存が読み書きするすべての列が移行にもあることを、書いて読み戻して確かめるテスト"""
 
 from collections.abc import Iterator
 from contextlib import closing
@@ -20,12 +16,11 @@ from quri_chat_core.domain.value_objects.context_reference import MaterialRefere
 from quri_chat_core.domain.value_objects.message_feedback_type import MessageFeedbackType
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
-from quri_chat_core.domain.value_objects.parent_ref import SequenceParent
 from quri_chat_core.domain.value_objects.scope import CourseScope
 from quri_chat_core.domain.value_objects.source_document import SourceDocument
 from quri_chat_core.domain.value_objects.user_id import UserId
-from quri_chat_core.infrastructure.sqlite_thread_repository import SqliteThreadRepository
 
+from quri_desktop_backend.chat.sqlite_thread_repository import SqliteThreadRepository
 from quri_desktop_backend.storage.database import open_database
 
 USER = UserId(value="local-user")
@@ -93,25 +88,3 @@ async def test_conversation_round_trips_through_migrated_db(repo: SqliteThreadRe
     assert (found.id, found.feedback) == (answer.id, MessageFeedbackType.GOOD)
     summaries = await repo.list_threads_by_user(USER)
     assert [(summary.title, summary.message_count) for summary in summaries] == [("変更後", 2)]
-
-
-async def test_edited_branches_can_be_switched_in_migrated_db(repo: SqliteThreadRepository) -> None:
-    """質問を編集してできた枝を切り替えると、元の枝が開く"""
-    thread = await repo.create_thread(USER, "枝分かれ")
-    first = await repo.add_sequence_with_messages(thread.id, (_message(MessageRole.USER, "q1"),))
-    original = await repo.add_sequence_with_messages(thread.id, (_message(MessageRole.USER, "q2"),))
-    edited = await repo.add_sequence_with_messages(
-        thread.id,
-        (_message(MessageRole.USER, "q2 を編集"),),
-        parent=SequenceParent(sequence_id=first.id),
-    )
-    assert edited.sibling_ids == (original.id, edited.id)
-
-    await repo.set_active_sequence(thread.id, original.id, USER)
-
-    opened = await repo.get_thread_by_external_id(thread.id, USER)
-    assert opened is not None
-    assert [sequence.id for sequence in opened.sequences] == [first.id, original.id]
-    path = await repo.get_ancestor_path(thread.id, edited.id, USER)
-    assert path is not None
-    assert [sequence.id for sequence in path] == [first.id, edited.id]

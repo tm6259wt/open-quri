@@ -96,7 +96,7 @@ class HtmlTools:
 
     def read_html_artifact_guide(self) -> str:
         """HTML の教材の作り方（使えないもの、見た目、学びの組み立て、結果の知らせ方）を読む。HTML を書く前に読む。"""
-        return _GUIDE.read_text()
+        return _GUIDE.read_text(encoding="utf-8")
 
     def list_html_artifacts(self) -> str:
         """これまでに作った HTML の教材を、新しく作った・直した順に返す（ID・題・最新のチェックポイント・行数）。"""

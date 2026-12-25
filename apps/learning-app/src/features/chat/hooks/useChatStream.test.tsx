@@ -1748,6 +1748,103 @@ describe('useChatStream', () => {
     })
   })
 
+  describe('回答の途中で接続が切れたあとの保存結果の確認', () => {
+    const THREAD = 'thread-lost'
+    const saved = (sequenceId: string, role: 'user' | 'assistant', content: string) => ({
+      message_id: `${role}-${sequenceId}`,
+      sequence_id: sequenceId,
+      parent_sequence_id: null,
+      sibling_index: 0,
+      sibling_count: 1,
+      sibling_ids: [sequenceId],
+      role,
+      content,
+      sent_at: '2026-01-01T00:00:00Z',
+      references: [],
+    })
+    const before = [saved('seq-1', 'user', 'q1'), saved('seq-1', 'assistant', 'a1')]
+
+    /** 送信は途中で切り、スレッドの取得には threadResponse を返す */
+    async function sendAndLoseConnection(threadResponse: () => Response, edit = false) {
+      vi.spyOn(await import('../stores/chatStore'), 'generateId').mockReturnValue('req-lost')
+      useChatStore.getState().setMessages(
+        THREAD,
+        [
+          { id: 'user-seq-1', role: 'user', content: 'q1', timestamp: 1, sequenceId: 'seq-1' },
+          { id: 'a-seq-1', role: 'assistant', content: 'a1', timestamp: 2, sequenceId: 'seq-1' },
+        ],
+        'seq-1'
+      )
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        if ((input as Request).method === 'GET') return threadResponse()
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              new TextEncoder().encode(sseEvent({ type: 'start', messageId: 'a-2' }))
+            )
+          },
+          pull(controller) {
+            controller.error(new TypeError('network error'))
+          },
+        })
+        return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } })
+      })
+      const { result } = renderHook(() => useChatStream(THREAD), { wrapper: TestWrapper })
+      act(() => {
+        result.current.sendMessage('q2', {
+          threadId: THREAD,
+          ...(edit && { parent: { type: 'root' }, editMessageId: 'user-seq-1' }),
+        })
+      })
+      await waitForStreamComplete(THREAD)
+      return useChatStore.getState().threads.get(THREAD)!
+    }
+
+    const threadWith = (messages: object[], leaf: string) => () =>
+      Response.json({ thread_id: THREAD, messages, current_leaf_sequence_id: leaf })
+
+    it('質問が保存されていたら、再読み込みしなくても続けられるよう、保存された会話を表示する', async () => {
+      const entry = await sendAndLoseConnection(
+        threadWith([...before, saved('seq-2', 'user', 'q2')], 'seq-2')
+      )
+
+      expect(entry.messages.map((message) => message.content)).toEqual(['q1', 'a1', 'q2'])
+      expect(entry.messages.at(-1)?.sequenceId).toBe('seq-2')
+      expect(entry.currentLeafSequenceId).toBe('seq-2')
+      expect(entry.versionStateIsStale).toBe(false)
+      expect(entry.error).toBeNull()
+    })
+
+    it('編集した質問が保存されていたら、編集前に戻さず、保存された枝を表示する', async () => {
+      const entry = await sendAndLoseConnection(
+        threadWith([saved('seq-2', 'user', 'q2')], 'seq-2'),
+        true
+      )
+
+      expect(entry.messages.map((message) => message.content)).toEqual(['q2'])
+      expect(entry.editingMessageId).toBeNull()
+      expect(entry.versionStateIsStale).toBe(false)
+    })
+
+    it.each([
+      ['質問が保存されていない', threadWith(before, 'seq-1')],
+      [
+        'ほかの質問だけが増えている',
+        threadWith([...before, saved('seq-9', 'user', 'q9')], 'seq-9'),
+      ],
+      ['会話を取得できない', () => new Response('', { status: 500 })],
+    ])(
+      '%sなら、送った質問を画面に残し、再読み込みまで操作を禁止する',
+      async (_, threadResponse) => {
+        const entry = await sendAndLoseConnection(threadResponse)
+
+        expect(entry.messages.map((message) => message.content)).toEqual(['q1', 'a1', 'q2'])
+        expect(entry.versionStateIsStale).toBe(true)
+        expect(entry.error).toContain('保存結果を確認できませんでした')
+      }
+    )
+  })
+
   describe('data-figure による図を書いている間の表示', () => {
     // 図を見直し終えるまでサーバーは本文を止めるので、その間を phase で示す
     it.each([

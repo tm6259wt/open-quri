@@ -12,6 +12,7 @@ from quri_chat_core.application.chat_engine_event import TextDelta
 
 from quri_desktop_backend.artifacts import HTML, MARKDOWN, SLIDES, ArtifactRepository
 from quri_desktop_backend.local_api import create_chat_engine
+from quri_desktop_backend.local_files.folders import LocalFolders
 
 
 async def _check(_markdown: str) -> dict[str, Any]:
@@ -60,6 +61,7 @@ def _answer(loads: list[str], tmp_path: Path) -> tuple[str, list[Any], str]:
         html_artifact_repo=ArtifactRepository(tmp_path, kind=HTML),
         html_check=_check,
         markdown_artifact_repo=ArtifactRepository(tmp_path, kind=MARKDOWN),
+        local_folders=LocalFolders(tmp_path / "local-folders.json"),
     )
 
     async def collect() -> list[Any]:

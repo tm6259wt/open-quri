@@ -8,10 +8,11 @@ dependencies = [
     "quri-chat-presentation-adapters",
     "quri-contracts",
     "pydantic-ai-slim[openai]>=2.63.0,<3.0.0",
-    # open-quri の demo-api（learning-app の契約どおりの API）を土台にするため、その依存をそろえる
     "fastapi==0.136.1",
-    "pydantic-settings==2.14.2",
     "tiktoken>=0.5.0",
+    # 学ぶ人が選んだ手元のフォルダの PDF・PowerPoint からテキストを取り出す
+    "pypdf>=7",
+    "python-pptx>=1.0.2",
 ]
 
 [dependency-groups]

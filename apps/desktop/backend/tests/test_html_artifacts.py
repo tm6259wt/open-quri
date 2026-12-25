@@ -29,14 +29,14 @@ def test_HTMLの教材は_教材のフォルダに目録とindex_htmlを置く(
     repo.add_checkpoint(artifact_id, source=PAGE.replace("押す", "もう一度"))
 
     folder = tmp_path / "artifacts" / artifact_id
-    assert json.loads((folder / "manifest.json").read_text()) == {
+    assert json.loads((folder / "manifest.json").read_text(encoding="utf-8")) == {
         "format_version": 1,
         "kind": "html",
         "title": "二分探索",
     }
-    assert (folder / "index.html").read_text() == PAGE.replace("押す", "もう一度")
-    assert (folder / ".gitignore").read_text() == ".local/\n"
-    assert (folder / ".local" / "checkpoints" / "1.html").read_text() == PAGE
+    assert (folder / "index.html").read_text(encoding="utf-8") == PAGE.replace("押す", "もう一度")
+    assert (folder / ".gitignore").read_text(encoding="utf-8") == ".local/\n"
+    assert (folder / ".local" / "checkpoints" / "1.html").read_text(encoding="utf-8") == PAGE
     assert not (folder / "slides.md").exists()
 
 

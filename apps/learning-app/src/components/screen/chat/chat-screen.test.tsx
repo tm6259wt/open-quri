@@ -4,6 +4,7 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { ChatScreen } from './chat-screen'
 import type { ChatInstructorQuestionConfig, ChatMessageItem, ToolStep } from '@/features/chat'
 import { applyLocale } from '@/lib/i18n'
+import { PlatformProvider } from '@/lib/platform'
 
 afterEach(() => applyLocale('ja'))
 
@@ -1016,5 +1017,80 @@ describe('ChatScreen 進行中表示の継続性', () => {
       />
     )
     expect(screen.getByText('考え中...')).toBeInTheDocument()
+  })
+})
+
+describe('ChatScreen 回答のない質問', () => {
+  const NOTICE = '回答は途中で止まりました。もう一度聞くには、質問を編集から送信し直してください。'
+  const savedQuestion: ChatMessageItem = {
+    id: 'q',
+    role: 'user',
+    content: '質問',
+    sequenceId: 'sequence-1',
+  }
+  const renderChat = (
+    messages: ChatMessageItem[],
+    props: Partial<Parameters<typeof ChatScreen>[0]> = {}
+  ) =>
+    render(
+      <ChatScreen
+        messages={messages}
+        inputValue=""
+        onInputChange={() => {}}
+        onSubmit={() => {}}
+        {...props}
+      />
+    )
+
+  it('保存された会話が質問で終わっていれば、回答が止まったことを伝える', () => {
+    renderChat([savedQuestion])
+    expect(screen.getByText(NOTICE)).toBeInTheDocument()
+  })
+
+  const writtenMaterial: ChatMessageItem = {
+    ...savedQuestion,
+    traceSteps: [
+      {
+        type: 'tool_call',
+        toolCallId: 'call-1',
+        toolName: 'write_html_artifact',
+        status: 'completed',
+        output: { result: JSON.stringify({ status: 'saved', artifact_id: 'material-1' }) },
+      },
+    ],
+  }
+
+  it('回答が止まる前に作り終えた教材を開ける', () => {
+    const openHtmlArtifact = vi.fn()
+    render(
+      <PlatformProvider value={{ openHtmlArtifact }}>
+        <ChatScreen
+          messages={[writtenMaterial]}
+          inputValue=""
+          onInputChange={() => {}}
+          onSubmit={() => {}}
+        />
+      </PlatformProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'HTML教材を開く' }))
+
+    expect(openHtmlArtifact).toHaveBeenCalledWith('material-1')
+    expect(screen.getByText(NOTICE)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['回答を待っている間', [savedQuestion], { isLoading: true }],
+    ['エラーを表示している間', [savedQuestion], { error: '回答を作れませんでした' }],
+    ['質問を編集している間', [savedQuestion], { editingMessageId: 'q' }],
+    ['まだ保存されていない質問', [{ ...savedQuestion, sequenceId: undefined }], {}],
+    [
+      '回答がある質問',
+      [savedQuestion, { id: 'a', role: 'assistant' as const, content: '回答' }],
+      {},
+    ],
+  ])('%sには出さない', (_case, messages, props) => {
+    renderChat(messages, props)
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument()
   })
 })

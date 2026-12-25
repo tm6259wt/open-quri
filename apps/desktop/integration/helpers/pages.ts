@@ -13,7 +13,7 @@ export type HostWindow = Window & { reports: Record<string, unknown>[] };
 /** 見えたものを親のページへ知らせるだけのページ。file: の枠にする */
 export const fileChildPage = path.join(pagesDir, "file-child.html");
 
-/** Python のバックエンドの代わりに起動する、何もしないプログラム */
+/** Python のバックエンドの代わりに起動するプログラム。手元のフォルダの一覧を覚えるほかは何もしない */
 export const stubBackend = path.join(pagesDir, "stub-backend.cjs");
 
 /** メインプロセスに先に読み込ませ、本体が捕まえなかった例外で起動を止めたままにせず終わらせる */

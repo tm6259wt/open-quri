@@ -19,8 +19,13 @@ export const SLIDE_HEIGHT = 720
 export type RenderedDeck = { css: string; slides: RenderedSlide[] }
 
 function createMarp(): Marp {
-  // 原稿の生の HTML は描かない（スライドはデータだけの形式で、Quri の画面の中にそのまま置くため）
-  const marp = new Marp({ html: false, inlineSVG: false, math: 'katex' })
+  // 原稿の生の HTML は描かない（スライドはデータだけの形式で、Quri の画面の中にそのまま置くため）。絵文字は文字のまま描く（Marp の既定では外の画像に置き換わる）
+  const marp = new Marp({
+    html: false,
+    inlineSVG: false,
+    math: 'katex',
+    emoji: { shortcode: true, unicode: true },
+  })
   // CommonMark の強調の規則では「**用語（英語）**を」のような日本語の太字が効かないので、CJK に合わせた規則にする
   marp.use(cjkFriendly)
   // テーマを書き忘れた原稿や、知らないテーマを指した原稿も、同じテーマで描く
@@ -28,12 +33,38 @@ function createMarp(): Marp {
   return marp
 }
 
+let deckCss: string | undefined
+
+/** どの原稿にも同じものを使う CSS。原稿の CSS は、外の画像やフォントを読み込めるので使わない */
+function sharedDeckCss(): string {
+  // 数式の CSS は数式のある原稿にだけ付くので、数式を 1 つ描いて作る。そのフォントの宣言は外を指すので外し、アプリの katex の CSS が読み込む同じ名前のフォントで描く
+  deckCss ??= createMarp()
+    .render('$x$')
+    .css.replaceAll(/@font-face\s*\{[^}]*\}/g, '')
+  return deckCss
+}
+
+const DATA_IMAGE = /^data:image\//i
+
+/** 開いただけで外と通信しないよう、外を指す画像を代わりの文字にし、原稿から値を書ける見た目の指定を外す */
+function removeOutsideReferences(root: DocumentFragment): void {
+  for (const image of root.querySelectorAll('img')) {
+    if (!DATA_IMAGE.test(image.getAttribute('src') ?? '')) image.replaceWith(image.alt)
+  }
+  for (const element of root.querySelectorAll('[style]')) {
+    // 残すのは、値を Marp が決めるもの（表の列の揃えと、数式の配置）だけ
+    if (!element.matches('th, td, span.katex *')) element.removeAttribute('style')
+  }
+}
+
 /** Marp の原稿をスライドごとの HTML に分け、quri-figure のコードブロックを図の置き場所に置き換える。形式に合わない図はチャットと同じく出さない */
 export function renderSlides(markdown: string): RenderedDeck {
-  const { html, css } = createMarp().render(markdown)
-  const container = document.createElement('div')
-  container.innerHTML = html
-  const slides = [...container.querySelectorAll<HTMLElement>('.marpit > section')].map(
+  const { html } = createMarp().render(markdown)
+  // template の中では画像が読み込まれないので、外を指すものを読み込む前に外せる
+  const template = document.createElement('template')
+  template.innerHTML = html
+  removeOutsideReferences(template.content)
+  const slides = [...template.content.querySelectorAll<HTMLElement>('.marpit > section')].map(
     (section) => {
       const figures: QuriFigure[] = []
       let invalidFigureCount = 0
@@ -53,5 +84,5 @@ export function renderSlides(markdown: string): RenderedDeck {
       return { html: section.outerHTML, figures, invalidFigureCount }
     }
   )
-  return { css, slides }
+  return { css: sharedDeckCss(), slides }
 }

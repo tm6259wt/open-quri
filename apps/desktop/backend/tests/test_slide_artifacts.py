@@ -50,21 +50,21 @@ def test_教材のフォルダに目録と原稿を置き_手元だけのもの�
     repo.add_checkpoint(artifact_id, source="## 直した一枚目")
 
     folder = tmp_path / "artifacts" / artifact_id
-    assert json.loads((folder / "manifest.json").read_text()) == {
+    assert json.loads((folder / "manifest.json").read_text(encoding="utf-8")) == {
         "format_version": 1,
         "kind": "slides",
         "title": "第1週",
     }
-    assert (folder / "slides.md").read_text() == "## 直した一枚目"
-    assert (folder / ".gitignore").read_text() == ".local/\n"
-    assert (folder / ".local" / "checkpoints" / "1.md").read_text() == "## 一枚目"
+    assert (folder / "slides.md").read_text(encoding="utf-8") == "## 直した一枚目"
+    assert (folder / ".gitignore").read_text(encoding="utf-8") == ".local/\n"
+    assert (folder / ".local" / "checkpoints" / "1.md").read_text(encoding="utf-8") == "## 一枚目"
 
 
 def test_IDでないものを指されてもフォルダの外を読まない(
     tmp_path: Path, repo: ArtifactRepository
 ) -> None:
     (tmp_path / "outside").mkdir()
-    (tmp_path / "outside" / "slides.md").write_text("## 外")
+    (tmp_path / "outside" / "slides.md").write_text("## 外", encoding="utf-8")
 
     assert repo.get("../outside") is None
     assert repo.get_checkpoint("../outside", 1) is None

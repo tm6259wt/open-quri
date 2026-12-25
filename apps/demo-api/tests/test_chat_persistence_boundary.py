@@ -11,7 +11,6 @@ from quri_chat_core.application.chat_stream_event import PersistenceResultUnconf
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.entities.sequence import Sequence
 from quri_chat_core.domain.entities.thread import Thread
-from quri_chat_core.domain.thread_repository import ThreadRepository
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.sequence_type import SequenceType
@@ -19,7 +18,7 @@ from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.domain.value_objects.user_id import UserId
 
 from src.application.catalog import ScopeResolver
-from src.application.chat import ChatInput, ChatUseCase
+from src.application.chat import ChatInput, ChatRepository, ChatUseCase
 
 
 class MissingMetadataRepository:
@@ -32,13 +31,15 @@ class MissingMetadataRepository:
     async def add_sequence_with_messages(
         self, *, messages: tuple[Message, ...], **_kwargs: object
     ) -> Sequence:
-        self.saved = True
         return Sequence(
             id=SequenceId(value=uuid4()),
             type=SequenceType.LEARNER_QUESTION,
             messages=messages,
             sibling_ids=None,
         )
+
+    async def add_answer(self, *_args: object) -> None:
+        self.saved = True
 
 
 class TextEngine:
@@ -49,7 +50,7 @@ class TextEngine:
 async def test_保存後のmetadata不備は結果不明エラーに分類する() -> None:
     repository = MissingMetadataRepository()
     use_case = ChatUseCase(
-        cast(ThreadRepository, repository),
+        cast(ChatRepository, repository),
         cast(ChatEngine, TextEngine()),
         scope_resolver=cast(ScopeResolver, object()),
     )

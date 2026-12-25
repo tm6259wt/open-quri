@@ -4,10 +4,18 @@
 # 単体で動く Python（python-build-standalone。uv が取得する）に、バックエンドのロックファイルどおりの
 # 依存と、open-quri のパッケージ・バックエンドを入れる。リポジトリの外の Python には頼らない。
 # アプリには使わないもの（tkinter、標準ライブラリのテスト、pip など）は削る。
+#
+# 動かした OS 向けの Python を作る。Windows では Git Bash で動かす。
 set -euo pipefail
 
-DESKTOP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-REPO_DIR="$(cd "$DESKTOP_DIR/../.." && pwd)"
+# Git Bash では、Windows のプログラム（uv・python.exe）が環境変数で受け取るパスも読めるよう、D:/… の形にする
+native_path() {
+  local path="$1"
+  if command -v cygpath >/dev/null 2>&1; then cygpath -m "$path"; else printf '%s\n' "$path"; fi
+}
+
+DESKTOP_DIR="$(native_path "$(cd "$(dirname "$0")/.." && pwd)")"
+REPO_DIR="$(native_path "$(cd "$DESKTOP_DIR/../.." && pwd)")"
 BACKEND_DIR="$DESKTOP_DIR/backend"
 BUILD_DIR="$DESKTOP_DIR/build"
 PYTHON_DIR="$BUILD_DIR/python"
@@ -21,7 +29,15 @@ mkdir -p "$BUILD_DIR"
 UV_PYTHON_INSTALL_DIR="$BUILD_DIR/python-runtime" uv python install --no-bin "$PYTHON_VERSION"
 cp -R "$(find "$BUILD_DIR/python-runtime" -maxdepth 1 -type d -name "cpython-$PYTHON_VERSION-*" | head -1)" "$PYTHON_DIR"
 rm -rf "$BUILD_DIR/python-runtime"
-PYTHON="$PYTHON_DIR/bin/python3"
+
+# 取得した Python の配置は OS ごとに違う。アプリの main（src/main/backend.ts）も同じ場所から起動する
+if [[ -f "$PYTHON_DIR/python.exe" ]]; then
+  PYTHON="$PYTHON_DIR/python.exe"
+  LIB="$PYTHON_DIR/Lib"
+else
+  PYTHON="$PYTHON_DIR/bin/python3"
+  LIB="$PYTHON_DIR/lib/python${PYTHON_VERSION%.*}"
+fi
 
 # 外部の依存はロックファイルどおりに入れる（リポジトリの中のパッケージは後で入れる）
 REQUIREMENTS="$BUILD_DIR/requirements.txt"
@@ -39,10 +55,14 @@ uv pip install --python "$PYTHON" --break-system-packages --quiet --no-deps \
 rm -f "$REQUIREMENTS"
 
 # アプリには使わないものを削る
-LIB="$PYTHON_DIR/lib/python${PYTHON_VERSION%.*}"
 rm -rf "$LIB"/{test,idlelib,tkinter,turtledemo,ensurepip} "$LIB"/site-packages/pip "$LIB"/site-packages/pip-*
-rm -rf "$PYTHON_DIR"/lib/{tcl,tk,itcl,thread}* "$PYTHON_DIR/include" "$PYTHON_DIR/share"
+if [[ -f "$PYTHON_DIR/python.exe" ]]; then
+  # libs: 拡張をコンパイルするためのもの。Scripts: pip などのコマンド（アプリは python.exe -m で起動する）
+  rm -rf "$PYTHON_DIR"/{tcl,include,libs,Scripts} "$PYTHON_DIR"/DLLs/{_tkinter.pyd,tcl86t.dll,tk86t.dll}
+else
+  rm -rf "$PYTHON_DIR"/lib/{tcl,tk,itcl,thread}* "$PYTHON_DIR/include" "$PYTHON_DIR/share"
+fi
 find "$PYTHON_DIR" -name "__pycache__" -prune -exec rm -rf {} +
 
-# 同梱物だけで読み込めるか確かめる（demo-api はアプリが同梱する場所を環境変数で渡す）
-QURI_DESKTOP_DEMO_API_DIR="$REPO_DIR/apps/demo-api" "$PYTHON" -I -B -c "import quri_desktop_backend.server" && echo "build/python を作りました（$(du -sh "$PYTHON_DIR" | cut -f1)）"
+# 同梱物だけで読み込めるか確かめる
+"$PYTHON" -I -B -c "import quri_desktop_backend.server" && echo "build/python を作りました（$(du -sh "$PYTHON_DIR" | cut -f1)）"

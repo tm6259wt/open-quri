@@ -5,7 +5,7 @@ NoteBody:
   # JavaScript の trim と同じ集合を明示する（\s・Python の isspace とは集合が違う）。先頭の空白類と次の1文字を重ねないのは後戻りを線形に抑えるため
   pattern: '^[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]*[^\u0000\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF][^\u0000]*$'
   description: |
-    メモの本文。装飾のないプレーンな文字列で、記法や HTML として解釈しない。改行を含められる。
+    付箋の本文。装飾のないプレーンな文字列で、記法や HTML として解釈しない。改行を含められる。
     JavaScript の `String.prototype.trim` が取り除く文字だけからなる本文は不可。空でない本文の前後の空白は削らない。
     U+0000 は含められない（PostgreSQL の text 型に保存できないため）。
     長さはコードポイント単位で数える（JavaScript の `String.length` とは異なる）。
@@ -18,8 +18,8 @@ Annotation:
     mapping:
       note: '#/Note'
   description: |
-    教材に書いた注釈。`kind` で種類が分かれ、種類ごとに項目が違う。今の種類は `note`（メモ）だけで、種類は今後増える。
-    クライアントは知らない `kind` の注釈を表示せずに無視する
+    教材に書いたメモ。`kind` が種類を表し、項目は種類ごとに違う。今の種類は `note`（付箋）だけで、種類は今後増える。
+    クライアントは、対応していない `kind` のメモを表示せずに無視する
 Note:
   type: object
   required:
@@ -32,20 +32,20 @@ Note:
     id:
       type: string
       format: uuid
-      description: 注釈のID。ID は注釈の種類をまたいで一意
+      description: メモのID。ID はメモの種類をまたいで一意
       example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
     kind:
       type: string
       const: note
-      description: 注釈の種類。メモは `note`。作成後は変わらない
+      description: メモの種類。付箋は `note`。作成後は変わらない
     body:
       type: string
-      description: メモの本文。プレーンな文字列で、記法や HTML として解釈しない。改行を含むことがある
+      description: 付箋の本文。プレーンな文字列で、記法や HTML として解釈しない。改行を含むことがある
     page:
       oneOf:
         - $ref: '#/NotePageReference'
         - type: 'null'
-      description: 記入時のページ参照。ページ参照なしで作ったメモ（Notebook の教材など）は null
+      description: 記入時のページ参照。ページ参照なしで作った付箋（Notebook の教材など）は null
     created_at:
       type: string
       format: date-time
@@ -82,7 +82,7 @@ CreateNoteRequest:
       type: string
       format: uuid
       description: |
-        クライアントが発行する注釈のID。以降の更新・再送でも同じIDを使う。
+        クライアントが発行するメモのID。以降の更新・再送でも同じIDを使う。
         推測できないよう UUIDv4（乱数）で発行する（推測できる ID は他の利用者に先に使われ、作成が 409 になりうる）
       example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
     body:
@@ -95,7 +95,7 @@ CreateNotePageReference:
   required:
     - document_id
     - page_number
-  description: 記入時に表示していた PDF のドキュメントとページ。ページ参照のないメモでは省略する
+  description: 記入時に表示していた PDF のドキュメントとページ。ページ参照のない付箋では省略する
   properties:
     document_id:
       type: string

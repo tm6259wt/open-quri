@@ -14,7 +14,7 @@ from quri_chat_core.domain.figure_validation import FIGURE_SCHEMA_PATH
 
 @cache
 def _registry() -> Registry:
-    schemas = json.loads(FIGURE_SCHEMA_PATH.read_text())
+    schemas = json.loads(FIGURE_SCHEMA_PATH.read_text(encoding="utf-8"))
     return Registry().with_resources(
         (schema["$id"], Resource.from_contents(schema)) for schema in schemas
     )

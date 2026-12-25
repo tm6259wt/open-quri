@@ -126,6 +126,31 @@ class TestEventReconstruction:
         assert reducer.usage == TokenUsage(input_tokens=100, output_tokens=20)
 
 
+class TestFinishedTrace:
+    async def test_結果が届いていないツールは含めず_終わった順ではなく呼んだ順に並べる(
+        self,
+    ) -> None:
+        reducer, _ = await _run(
+            [
+                ReasoningStarted(id="r1"),
+                ReasoningCompleted(id="r1", content="考えた内容"),
+                ToolCallStarted(tool_call_id="tc1", tool_name="first"),
+                ToolCallStarted(tool_call_id="tc2", tool_name="running"),
+                ToolCallStarted(tool_call_id="tc3", tool_name="last"),
+                ToolOutputAvailable(tool_call_id="tc3", output={}),
+                ToolOutputAvailable(tool_call_id="tc1", output={"hits": 3}),
+            ]
+        )
+
+        trace = reducer.build_finished_trace()
+
+        assert trace is not None
+        assert [
+            step.tool_name if isinstance(step, ToolCallStep) else step.content
+            for step in trace.steps
+        ] == ["考えた内容", "first", "last"]
+
+
 class TestToolOutputFallback:
     async def test_先行_ToolCallStarted_なしの_output_は_unknown_step_を補完する(self) -> None:
         reducer, emitted = await _run([ToolOutputAvailable(tool_call_id="orphan", output={"x": 1})])

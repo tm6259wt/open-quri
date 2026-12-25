@@ -78,7 +78,7 @@ def test_全会話を渡して関連質問をまとめ_索引と根拠付きの�
     for row in rows:
         for message in row["messages"]:
             message["sent_at"] = "2026-07-07 08:07:08+00"
-    source.write_text(json.dumps(rows))
+    source.write_text(json.dumps(rows), encoding="utf-8")
     received = []
     group = {
         "slug": "transformer",
@@ -99,8 +99,10 @@ def test_全会話を渡して関連質問をまとめ_索引と根拠付きの�
 
     assert "QとKは何？" in received[0]
     assert "Vは何？" in received[0]
-    assert "[Transformer](details/transformer.md)" in (destination / "memory.md").read_text()
-    detail = (destination / "details/transformer.md").read_text()
+    assert "[Transformer](details/transformer.md)" in (destination / "memory.md").read_text(
+        encoding="utf-8"
+    )
+    detail = (destination / "details/transformer.md").read_text(encoding="utf-8")
     assert "QKVの役割を質問している。" in result.files["memory.md"]
     assert "本人はQ・K・V" in detail
     assert "<|endoftext|>" in detail
@@ -133,11 +135,11 @@ def test_根拠の欠落や捏造や詳細名の重複は保存用の成果物�
 def test_保存先が既存なら内容を変更せず失敗する(tmp_path: Path) -> None:
     destination = tmp_path / ".quri"
     destination.mkdir()
-    (destination / "memory.md").write_text("既存のメモリ")
+    (destination / "memory.md").write_text("既存のメモリ", encoding="utf-8")
     repository = MemoryRepository(destination, base=tmp_path)
     with pytest.raises(FileExistsError):
         repository.create({"memory.md": "上書き"})
-    assert (destination / "memory.md").read_text() == "既存のメモリ"
+    assert (destination / "memory.md").read_text(encoding="utf-8") == "既存のメモリ"
 
 
 def test_書き込み途中の失敗では一部だけ公開しない(tmp_path: Path, monkeypatch) -> None:
@@ -202,8 +204,8 @@ def test_ローカルDBから表示中の分岐だけ取得し_空スレッド�
     from quri_chat_core.domain.value_objects.message_role import MessageRole
     from quri_chat_core.domain.value_objects.parent_ref import RootParent
     from quri_chat_core.domain.value_objects.user_id import UserId
-    from quri_chat_core.infrastructure.sqlite_thread_repository import SqliteThreadRepository
 
+    from quri_desktop_backend.chat.sqlite_thread_repository import SqliteThreadRepository
     from quri_desktop_backend.memory_source import read_repository
     from quri_desktop_backend.storage.database import open_database
 
@@ -242,7 +244,7 @@ def test_生成コマンドも既存保存先なら入力取得やモデル呼�
 
     from quri_desktop_backend.cli import _generate_memory
 
-    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     (tmp_path / "existing").mkdir()
     with pytest.raises(FileExistsError):
         asyncio.run(
@@ -260,13 +262,13 @@ def test_generation_reads_desktop_database(tmp_path: Path, monkeypatch) -> None:
     from quri_chat_core.domain.value_objects.message_id import MessageId
     from quri_chat_core.domain.value_objects.message_role import MessageRole
     from quri_chat_core.domain.value_objects.user_id import UserId
-    from quri_chat_core.infrastructure.sqlite_thread_repository import SqliteThreadRepository
 
     from quri_desktop_backend import cli
+    from quri_desktop_backend.chat.sqlite_thread_repository import SqliteThreadRepository
     from quri_desktop_backend.credentials import FileCredentialStore
     from quri_desktop_backend.storage.database import open_database
 
-    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setenv("QURI_DESKTOP_DATA_DIR", str(tmp_path / "app-data"))
     data_dir = cli.web_data_dir()
     data_dir.mkdir(parents=True)
@@ -318,7 +320,8 @@ def test_実データ書き出しに別ユーザーが混在していれば読�
                 }
                 for i in [1, 2]
             ]
-        )
+        ),
+        encoding="utf-8",
     )
     with pytest.raises(ValueError, match="ユーザー"):
         read_export(source, base=tmp_path)
@@ -348,7 +351,7 @@ def test_相対データディレクトリでも読み取り専用で開き_存�
     from quri_desktop_backend import cli
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(cli, "web_data_dir", lambda: Path("relative/local-api"))
     with pytest.raises(sqlite3.OperationalError):
         asyncio.run(cli._generate_memory(Namespace(output=tmp_path / "out", from_export=None)))
@@ -374,7 +377,7 @@ def test_基準ディレクトリ外の会話ファイルや_json以外は読み
     home = _home_with_outside_targets(tmp_path)
     rows = json.dumps([_conversation().model_dump(mode="json")])
     for target in ["outside.json", "home-other/conversations.json", "home/a.txt"]:
-        (tmp_path / target).write_text(rows)
+        (tmp_path / target).write_text(rows, encoding="utf-8")
 
     with pytest.raises(ValueError, match="指定できません"):
         read_export(home / name, base=home)
@@ -399,7 +402,7 @@ def test_生成コマンドはホーム外の保存先を入力取得やモデ�
     from quri_desktop_backend.cli import _generate_memory
 
     home = _home_with_outside_targets(tmp_path)
-    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(Path, "home", lambda: home)
     with pytest.raises(ValueError, match="指定できません"):
         asyncio.run(
             _generate_memory(
@@ -415,6 +418,6 @@ def test_タイムゾーンのない会話JSONを入力境界で拒否する(tmp
     rows = [_conversation().model_dump(mode="json")]
     rows[0]["messages"][0]["sent_at"] = "2026-01-01T00:00:00"
     path = tmp_path / "naive.json"
-    path.write_text(json.dumps(rows))
+    path.write_text(json.dumps(rows), encoding="utf-8")
     with pytest.raises(ValidationError, match="timezone"):
         read_export(path, base=tmp_path)

@@ -141,12 +141,14 @@ async def get_thread(thread_id: UUID, repo: ThreadRepoDep) -> ThreadDetail:
             if sequence.sibling_ids is not None
             else None
         )
+        # 回答の途中で止まった sequence には回答がないので、終わったツールの記録は質問に付ける
+        trace_role = (
+            DomainMessageRole.ASSISTANT
+            if any(m.role == DomainMessageRole.ASSISTANT for m in sequence.messages)
+            else DomainMessageRole.USER
+        )
         for message in sequence.messages:
-            msg_trace_steps = (
-                seq_trace_steps
-                if message.role == DomainMessageRole.ASSISTANT and seq_trace_steps
-                else []
-            )
+            msg_trace_steps = seq_trace_steps if message.role == trace_role else []
             messages.append(
                 ChatMessage(
                     id=message.id.value,

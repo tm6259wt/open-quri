@@ -27,7 +27,7 @@ def default_data_dir() -> Path:
     return Path.home() / ".local" / "share" / "quri-desktop"
 
 
-def _write_private(path: Path, text: str) -> None:
+def write_private(path: Path, text: str) -> None:
     """利用者だけが読める権限で、途中で落ちても壊れないように書き換える"""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
@@ -47,7 +47,7 @@ def load_or_create_host_id(data_dir: Path) -> str:
     if path.exists():
         return path.read_text(encoding="utf-8").strip()
     host_id = uuid.uuid4().urn
-    _write_private(path, host_id)
+    write_private(path, host_id)
     return host_id
 
 
@@ -65,7 +65,7 @@ class FileCredentialStore:
         return OpenAIChatGPTCredentials(**data)
 
     def write(self, credentials: OpenAIChatGPTCredentials) -> None:
-        _write_private(self._path, json.dumps(asdict(credentials)))
+        write_private(self._path, json.dumps(asdict(credentials)))
 
     def delete(self) -> None:
         self._path.unlink(missing_ok=True)

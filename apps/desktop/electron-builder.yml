@@ -1,7 +1,8 @@
 # 配布用のアプリの作り方（electron-builder）
 #
-# 署名: キーチェーンに Developer ID Application の証明書があれば、それで署名する（なければ署名しない）。
-# 公証: 環境変数 APPLE_KEYCHAIN_PROFILE（notarytool store-credentials で登録した名前）があれば公証する。
+# 署名（mac）: キーチェーンに Developer ID Application の証明書があれば、それで署名する（なければ署名しない）。
+# 公証（mac）: 環境変数 APPLE_KEYCHAIN_PROFILE（notarytool store-credentials で登録した名前）があれば公証する。
+# Windows: 署名しない（検証用）。
 appId: io.github.matsuolab.quri-desktop
 productName: Quri Desktop
 directories:
@@ -9,17 +10,13 @@ directories:
 files:
   - out/**/*
   - package.json
-# アプリの中（Contents/Resources）に置くもの。パスはアプリの main（src/main/*.ts）と合わせる
+# アプリの中（mac は Contents/Resources、Windows は resources）に置くもの。パスはアプリの main（src/main/*.ts）と合わせる
 extraResources:
   - from: web-dist
     to: web-dist
   # build/python は scripts/build-backend.sh で作る
   - from: build/python
     to: python
-  - from: ../demo-api/src
-    to: demo-api/src
-    filter:
-      - "**/*.py"
   # 接続先の設定（任意）。キーは環境変数と同じ。リポジトリには置かず、ビルドする側が build/config.json を用意する
   - from: build
     to: .
@@ -34,6 +31,10 @@ mac:
   # 同梱した Python（python3 と .so）にも同じ権限で署名する
   entitlements: resources/entitlements.mac.plist
   entitlementsInherit: resources/entitlements.mac.plist
+win:
+  target:
+    - target: nsis
+      arch: x64
 dmg:
   # 証明書があれば dmg にも署名する（dmg の公証と staple は、ビルドする側が行う）
   sign: true

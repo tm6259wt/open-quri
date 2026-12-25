@@ -124,7 +124,7 @@ class MarkdownTools:
     def read_markdown_artifact_guide(self) -> str:
         """テキスト教材の書き方（組み立て、使える書き方と使えないもの、図の書き方の読み込み方）を読む。原稿を書く前に読む。"""
         # 図の種類ごとの書き方は、使う種類だけを load_capability で読み込ませる（figure_capabilities）
-        return _GUIDE.read_text()
+        return _GUIDE.read_text(encoding="utf-8")
 
     def list_markdown_artifacts(self) -> str:
         """これまでに作ったテキスト教材を、新しく作った・直した順に返す（ID・題・最新のチェックポイント・行数）。"""

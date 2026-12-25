@@ -475,7 +475,7 @@ function toMaterialListItem<
 
 export type MaterialDocumentInfo = { isPdf: boolean; documentIds: string[] }
 
-/** 注釈モックが、教材の存在とドキュメントの帰属・PDF 判定を引くための参照 */
+/** メモのモックが、教材が存在するか、ドキュメントがその教材のものか、PDF かを調べるために使う */
 export function findMaterialDocumentInfo(materialId: string): MaterialDocumentInfo | null {
   const material = getAllMaterials().find((m) => m.id === materialId)
   if (!material) return null

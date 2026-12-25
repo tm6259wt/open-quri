@@ -12,6 +12,10 @@ from uuid import uuid4
 import pytest
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.errors import ThreadNotFoundError
+from quri_chat_core.domain.trace.trace import Trace
+from quri_chat_core.domain.trace.trace_id import TraceId
+from quri_chat_core.domain.trace.trace_step import ThoughtStep
+from quri_chat_core.domain.trace.trace_step_id import TraceStepId
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.parent_ref import RootParent, SequenceParent
@@ -435,3 +439,74 @@ class TestAddSequenceSiblingMetadata:
         assert seq1b.sibling_index == 1
         assert seq1b.sibling_count == 2
         assert seq1b.sibling_ids == (seq1.id, seq1b.id)
+
+
+class TestAddAnswer:
+    """質問だけで作った sequence に、あとから回答を足す"""
+
+    async def test_回答は質問と同じsequenceに入る(self, repo: SqliteThreadRepository) -> None:
+        thread = await repo.create_thread(USER, "answer")
+        question, answer = _pair("q1", "a1")
+        sequence = await repo.add_sequence_with_messages(thread.id, (question,))
+
+        await repo.add_answer(thread.id, sequence.id, answer, trace=None)
+
+        fetched = await repo.get_thread_by_external_id(thread.id, USER)
+        assert fetched is not None
+        assert [(s.id, s.messages) for s in fetched.sequences] == [
+            (sequence.id, (question, answer))
+        ]
+
+    async def test_別スレッドのsequenceには足せない(self, repo: SqliteThreadRepository) -> None:
+        thread = await repo.create_thread(USER, "a")
+        other = await repo.create_thread(USER, "b")
+        question, answer = _pair("q1", "a1")
+        sequence = await repo.add_sequence_with_messages(thread.id, (question,))
+
+        with pytest.raises(ThreadNotFoundError):
+            await repo.add_answer(other.id, sequence.id, answer, trace=None)
+
+        fetched = await repo.get_thread_by_external_id(thread.id, USER)
+        assert fetched is not None
+        assert fetched.sequences[0].messages == (question,)
+
+
+class TestSaveTrace:
+    """答え終える前に、質問だけの sequence にトレースを保存する"""
+
+    @staticmethod
+    def _trace(content: str) -> Trace:
+        step = ThoughtStep(id=TraceStepId(value=uuid4()), content=content)
+        return Trace(id=TraceId(value=uuid4()), steps=(step,))
+
+    async def test_保存し直すと新しいトレースに置き換わる(
+        self, repo: SqliteThreadRepository
+    ) -> None:
+        thread = await repo.create_thread(USER, "trace")
+        question, _ = _pair("q1", "a1")
+        sequence = await repo.add_sequence_with_messages(thread.id, (question,))
+        latest = self._trace("2つ目")
+
+        await repo.save_trace(thread.id, sequence.id, self._trace("1つ目"))
+        await repo.save_trace(thread.id, sequence.id, latest)
+
+        fetched = await repo.get_thread_by_external_id(thread.id, USER)
+        assert fetched is not None
+        [saved] = fetched.sequences
+        assert saved.messages == (question,)
+        assert saved.trace is not None
+        assert saved.trace.steps == latest.steps
+
+    async def test_別スレッドのsequenceには保存できない(self, repo: SqliteThreadRepository) -> None:
+        thread = await repo.create_thread(USER, "a")
+        other = await repo.create_thread(USER, "b")
+        question, _ = _pair("q1", "a1")
+        sequence = await repo.add_sequence_with_messages(thread.id, (question,))
+        trace = self._trace("別")
+
+        with pytest.raises(ThreadNotFoundError):
+            await repo.save_trace(other.id, sequence.id, trace)
+
+        fetched = await repo.get_thread_by_external_id(thread.id, USER)
+        assert fetched is not None
+        assert fetched.sequences[0].trace is None

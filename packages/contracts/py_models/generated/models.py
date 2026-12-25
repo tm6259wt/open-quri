@@ -204,7 +204,7 @@ class NoteBody(RootModel[str]):
     root: Annotated[
         str,
         Field(
-            description="メモの本文。装飾のないプレーンな文字列で、記法や HTML として解釈しない。改行を含められる。\nJavaScript の `String.prototype.trim` が取り除く文字だけからなる本文は不可。空でない本文の前後の空白は削らない。\nU+0000 は含められない（PostgreSQL の text 型に保存できないため）。\n長さはコードポイント単位で数える（JavaScript の `String.length` とは異なる）。\n",
+            description="付箋の本文。装飾のないプレーンな文字列で、記法や HTML として解釈しない。改行を含められる。\nJavaScript の `String.prototype.trim` が取り除く文字だけからなる本文は不可。空でない本文の前後の空白は削らない。\nU+0000 は含められない（PostgreSQL の text 型に保存できないため）。\n長さはコードポイント単位で数える（JavaScript の `String.length` とは異なる）。\n",
             examples=["勾配は出力側から伝わる"],
             max_length=10000,
             min_length=1,
@@ -822,24 +822,24 @@ class Note(BaseModel):
     id: Annotated[
         UUID,
         Field(
-            description="注釈のID。ID は注釈の種類をまたいで一意",
+            description="メモのID。ID はメモの種類をまたいで一意",
             examples=["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
         ),
     ]
     kind: Annotated[
         Literal["note"],
-        Field(description="注釈の種類。メモは `note`。作成後は変わらない"),
+        Field(description="メモの種類。付箋は `note`。作成後は変わらない"),
     ]
     body: Annotated[
         str,
         Field(
-            description="メモの本文。プレーンな文字列で、記法や HTML として解釈しない。改行を含むことがある"
+            description="付箋の本文。プレーンな文字列で、記法や HTML として解釈しない。改行を含むことがある"
         ),
     ]
     page: Annotated[
         NotePageReference | None,
         Field(
-            description="記入時のページ参照。ページ参照なしで作ったメモ（Notebook の教材など）は null"
+            description="記入時のページ参照。ページ参照なしで作った付箋（Notebook の教材など）は null"
         ),
     ]
     created_at: Annotated[
@@ -858,7 +858,7 @@ class CreateNoteRequest(BaseModel):
     id: Annotated[
         UUID,
         Field(
-            description="クライアントが発行する注釈のID。以降の更新・再送でも同じIDを使う。\n推測できないよう UUIDv4（乱数）で発行する（推測できる ID は他の利用者に先に使われ、作成が 409 になりうる）\n",
+            description="クライアントが発行するメモのID。以降の更新・再送でも同じIDを使う。\n推測できないよう UUIDv4（乱数）で発行する（推測できる ID は他の利用者に先に使われ、作成が 409 になりうる）\n",
             examples=["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
         ),
     ]
@@ -1132,7 +1132,7 @@ class Annotation(RootModel[Note]):
     root: Annotated[
         Note,
         Field(
-            description="教材に書いた注釈。`kind` で種類が分かれ、種類ごとに項目が違う。今の種類は `note`（メモ）だけで、種類は今後増える。\nクライアントは知らない `kind` の注釈を表示せずに無視する\n",
+            description="教材に書いたメモ。`kind` が種類を表し、項目は種類ごとに違う。今の種類は `note`（付箋）だけで、種類は今後増える。\nクライアントは、対応していない `kind` のメモを表示せずに無視する\n",
             discriminator="kind",
         ),
     ]
@@ -1221,7 +1221,7 @@ class ChatMessage(BaseModel):
         list[TraceStep] | None,
         Field(
             default_factory=list,
-            description="アシスタントメッセージに対応するツール呼び出しステップ（スレッド復元時に表示用）",
+            description="アシスタントメッセージに対応する推論・ツール呼び出しステップ（スレッド復元時に表示用）。\nツールが終わるたびに記録を保存するサーバーでは、回答を受け取り終える前に中断・失敗した sequence の\nuserメッセージにも、それまでに終わったステップが付く。それ以外のuserメッセージでは空。\n",
         ),
     ]
     sent_at: Annotated[
@@ -1237,7 +1237,7 @@ class ChatMessage(BaseModel):
     sequence_id: Annotated[
         UUID,
         Field(
-            description="このメッセージが属する sequence（1往復＝user 1件 + assistant 1件）の ID（external_id）。\nバージョン分岐の単位であり、同一 sequence の user / assistant メッセージは同じ値を持つ。\n",
+            description="このメッセージが属する sequence（1往復＝user 1件 + assistant 1件）の ID（external_id）。\nバージョン分岐の単位であり、同一 sequence の user / assistant メッセージは同じ値を持つ。\n回答を受け取り終える前に中断・失敗した sequence は、user 1件だけのことがある。\n",
             examples=["770e8400-e29b-41d4-a716-446655440001"],
         ),
     ]

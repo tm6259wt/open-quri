@@ -317,13 +317,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 教材に書いた自分の注釈の一覧を取得する
-         * @description 教材閲覧ページの注釈一覧に使う。自分がその教材に書いた注釈を区切らずにすべて返す。
+         * 教材に書いた自分のメモの一覧を取得する
+         * @description 教材閲覧ページでメモの一覧を表示するために使う。自分がその教材に書いたメモを、ページに分けずにすべて返す。
          *     並びは作成日時の新しい順で、同じ作成日時は ID の昇順。ページ順などへの並べ替えはクライアントが行う。
          *     ドキュメントをまたいで同じ一覧を返す。
          *
          *     受講生として閲覧できない教材（提供終了したコースの教材・非公開の教材を含む）は、
-         *     本人の注釈があっても 404 を返す。
+         *     本人のメモがあっても 404 を返す。
          */
         get: operations["listMaterialAnnotations"];
         put?: never;
@@ -344,10 +344,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 教材にメモを作成する
-         * @description 教材閲覧ページでメモの自動保存の最初の送信に使う。ID はクライアントが発行する。
+         * 教材に付箋を作成する
+         * @description 教材閲覧ページで付箋を自動保存するとき、最初の送信に使う。ID はクライアントが発行する。
          *
-         *     同じ ID のメモがこの教材に既にある場合は、新しく作らずに既存のメモを 200 で返す（再送しても重複しない）。
+         *     同じ ID の付箋がこの教材に既にある場合は、新しく作らずに既存の付箋を 200 で返す（再送しても重複しない）。
          *     このとき要求の本文で上書きしないため、返った本文が送った本文と違えば、クライアントは続けて `updateNote` を送る。
          */
         post: operations["createMaterialNote"];
@@ -368,15 +368,15 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * 自分のメモを削除する
-         * @description 教材を閲覧できなくなった後や、教材が削除された後も削除できる。削除したメモは戻せない。
+         * 自分の付箋を削除する
+         * @description 教材を閲覧できなくなった後や、教材が削除された後も削除できる。削除した付箋は戻せない。
          */
         delete: operations["deleteNote"];
         options?: never;
         head?: never;
         /**
-         * 自分のメモの本文を更新する
-         * @description メモの自動保存の 2 回目以降の送信に使う。本文を置き換え、作成日時とページ参照は変えない。
+         * 自分の付箋の本文を更新する
+         * @description 付箋を自動保存するとき、2 回目以降の送信に使う。本文を置き換え、作成日時とページ参照は変えない。
          *     同時に更新した場合は後に保存した内容が残る。教材を閲覧できなくなった後や、教材が削除された後も更新できる。
          */
         patch: operations["updateNote"];
@@ -423,8 +423,10 @@ export interface paths {
          *     ThreadConfirmed より前の例外では `data-thread` を送らず、
          *     `start` → `start-step` → `text-start` → `text-end` → `finish-step` → `error` →
          *     `finish(reason: error)` → `[DONE]` で閉じる。
-         *     生成失敗・リクエスト単位の利用上限・保存前の予期しない例外では今回の往復を保存せず、
+         *     生成失敗・リクエスト単位の利用上限・保存前の予期しない例外では今回の回答を保存せず、
          *     `data-sequence` を送らずに `error` と `finish(reason: error)` で閉じる。
+         *     質問は、回答を作り始める前に保存するサーバーでは残る。その場合も、`parent` を指定した編集の失敗では
+         *     表示中の枝を編集前のままにする。
          *     DB 保存後に完了メタデータを確定できない場合は、保存済みでも `data-sequence` を送らず、
          *     `error(errorCode: save_result_unconfirmed)` と `finish(reason: error)` で閉じる。
          *     週次利用上限によるターン内停止は生成済み内容を保存するため、`data-sequence` の後に
@@ -1000,25 +1002,25 @@ export interface components {
             content_url_expires_in?: number | null;
         };
         /**
-         * @description 教材に書いた注釈。`kind` で種類が分かれ、種類ごとに項目が違う。今の種類は `note`（メモ）だけで、種類は今後増える。
-         *     クライアントは知らない `kind` の注釈を表示せずに無視する
+         * @description 教材に書いたメモ。`kind` が種類を表し、項目は種類ごとに違う。今の種類は `note`（付箋）だけで、種類は今後増える。
+         *     クライアントは、対応していない `kind` のメモを表示せずに無視する
          */
         Annotation: components["schemas"]["Note"];
         Note: {
             /**
              * Format: uuid
-             * @description 注釈のID。ID は注釈の種類をまたいで一意
+             * @description メモのID。ID はメモの種類をまたいで一意
              * @example 7c9e6679-7425-40de-944b-e07fc1f90ae7
              */
             id: string;
             /**
-             * @description 注釈の種類。メモは `note`。作成後は変わらない (enum property replaced by openapi-typescript)
+             * @description メモの種類。付箋は `note`。作成後は変わらない (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             kind: "note";
-            /** @description メモの本文。プレーンな文字列で、記法や HTML として解釈しない。改行を含むことがある */
+            /** @description 付箋の本文。プレーンな文字列で、記法や HTML として解釈しない。改行を含むことがある */
             body: string;
-            /** @description 記入時のページ参照。ページ参照なしで作ったメモ（Notebook の教材など）は null */
+            /** @description 記入時のページ参照。ページ参照なしで作った付箋（Notebook の教材など）は null */
             page: components["schemas"]["NotePageReference"] | null;
             /**
              * Format: date-time
@@ -1030,7 +1032,7 @@ export interface components {
         CreateNoteRequest: {
             /**
              * Format: uuid
-             * @description クライアントが発行する注釈のID。以降の更新・再送でも同じIDを使う。
+             * @description クライアントが発行するメモのID。以降の更新・再送でも同じIDを使う。
              *     推測できないよう UUIDv4（乱数）で発行する（推測できる ID は他の利用者に先に使われ、作成が 409 になりうる）
              * @example 7c9e6679-7425-40de-944b-e07fc1f90ae7
              */
@@ -1434,14 +1436,14 @@ export interface components {
             page_number: number;
         };
         /**
-         * @description メモの本文。装飾のないプレーンな文字列で、記法や HTML として解釈しない。改行を含められる。
+         * @description 付箋の本文。装飾のないプレーンな文字列で、記法や HTML として解釈しない。改行を含められる。
          *     JavaScript の `String.prototype.trim` が取り除く文字だけからなる本文は不可。空でない本文の前後の空白は削らない。
          *     U+0000 は含められない（PostgreSQL の text 型に保存できないため）。
          *     長さはコードポイント単位で数える（JavaScript の `String.length` とは異なる）。
          * @example 勾配は出力側から伝わる
          */
         NoteBody: string;
-        /** @description 記入時に表示していた PDF のドキュメントとページ。ページ参照のないメモでは省略する */
+        /** @description 記入時に表示していた PDF のドキュメントとページ。ページ参照のない付箋では省略する */
         CreateNotePageReference: {
             /**
              * Format: uuid
@@ -1690,7 +1692,9 @@ export interface components {
              */
             references: components["schemas"]["ContextReference"][];
             /**
-             * @description アシスタントメッセージに対応するツール呼び出しステップ（スレッド復元時に表示用）
+             * @description アシスタントメッセージに対応する推論・ツール呼び出しステップ（スレッド復元時に表示用）。
+             *     ツールが終わるたびに記録を保存するサーバーでは、回答を受け取り終える前に中断・失敗した sequence の
+             *     userメッセージにも、それまでに終わったステップが付く。それ以外のuserメッセージでは空。
              * @default []
              */
             trace_steps: components["schemas"]["TraceStep"][];
@@ -1706,6 +1710,7 @@ export interface components {
              * Format: uuid
              * @description このメッセージが属する sequence（1往復＝user 1件 + assistant 1件）の ID（external_id）。
              *     バージョン分岐の単位であり、同一 sequence の user / assistant メッセージは同じ値を持つ。
+             *     回答を受け取り終える前に中断・失敗した sequence は、user 1件だけのことがある。
              * @example 770e8400-e29b-41d4-a716-446655440001
              */
             sequence_id: string;
@@ -2577,7 +2582,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 自分の注釈の一覧 */
+            /** @description 自分のメモの一覧 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2649,7 +2654,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 同じ ID のメモが既にあり、そのメモを返した */
+            /** @description 同じ ID の付箋が既にあったため、その付箋を返した */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2658,7 +2663,7 @@ export interface operations {
                     "application/json": components["schemas"]["Note"];
                 };
             };
-            /** @description メモを作成した */
+            /** @description 付箋を作成した */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -2695,8 +2700,8 @@ export interface operations {
                 };
             };
             /**
-             * @description この教材の自分の注釈が件数の上限に達している（`error_code: annotation_limit_reached`）、
-             *     または ID が別の注釈で使われている（`error_code: annotation_id_conflict`。その ID が使用中であることは分かるが、所有者や内容は返さない）
+             * @description この教材の自分のメモが件数の上限に達している（`error_code: annotation_limit_reached`）、
+             *     または ID が別のメモで使われている（`error_code: annotation_id_conflict`。その ID が使用中であることは分かるが、所有者や内容は返さない）
              */
             409: {
                 headers: {
@@ -2734,14 +2739,14 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description メモのID */
+                /** @description 付箋のID */
                 note_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description メモを削除した */
+            /** @description 付箋を削除した */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -2767,7 +2772,7 @@ export interface operations {
                 };
             };
             /**
-             * @description メモが存在しない（削除済みを含む）、または自分のメモではない。
+             * @description 付箋が存在しない（削除済みを含む）、または自分の付箋ではない。
              *     削除の再送で 404 が返った場合、クライアントは削除済みとして扱える
              */
             404: {
@@ -2803,7 +2808,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description メモのID */
+                /** @description 付箋のID */
                 note_id: string;
             };
             cookie?: never;
@@ -2814,7 +2819,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description メモを更新した */
+            /** @description 付箋を更新した */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -2839,7 +2844,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description メモが存在しない、または自分のメモではない */
+            /** @description 付箋が存在しない、または自分の付箋ではない */
             404: {
                 headers: {
                     [name: string]: unknown;

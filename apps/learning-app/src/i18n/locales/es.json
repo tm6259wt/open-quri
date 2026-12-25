@@ -217,6 +217,7 @@
   "chat_instructor_question_status_answered": "El docente ha respondido",
   "chat_instructor_question_panel_waiting": "Esperando respuesta",
   "chat_instructor_question_panel_answered": "Respondida",
+  "chat_answer_interrupted": "La respuesta se detuvo a medias. Para volver a preguntar, edita tu mensaje y envíalo de nuevo.",
   "chat_streaming_thinking": "Pensando...",
   "chat_streaming_verifying_figure": "Verificando la figura...",
   "chat_thought_step_title": "Razonamiento completado",

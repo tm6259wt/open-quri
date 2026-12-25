@@ -28,13 +28,13 @@ def test_テキストの教材は_教材のフォルダに目録とindex_mdを�
     repo.add_checkpoint(artifact_id, source=TEXT + "\n## 例\n")
 
     folder = tmp_path / "artifacts" / artifact_id
-    assert json.loads((folder / "manifest.json").read_text()) == {
+    assert json.loads((folder / "manifest.json").read_text(encoding="utf-8")) == {
         "format_version": 1,
         "kind": "markdown",
         "title": "二分探索",
     }
-    assert (folder / "index.md").read_text() == TEXT + "\n## 例\n"
-    assert (folder / ".local" / "checkpoints" / "1.md").read_text() == TEXT
+    assert (folder / "index.md").read_text(encoding="utf-8") == TEXT + "\n## 例\n"
+    assert (folder / ".local" / "checkpoints" / "1.md").read_text(encoding="utf-8") == TEXT
 
 
 @pytest.mark.parametrize("other", [SLIDES, HTML])

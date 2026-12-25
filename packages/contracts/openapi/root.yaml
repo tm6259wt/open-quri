@@ -23,7 +23,7 @@ tags:
   - name: materials
     description: 教材管理API。教材（material）の下にドキュメントを持つ
   - name: annotations
-    description: 注釈API。学習者が教材に書くメモ
+    description: メモAPI。学習者が教材に書く付箋を扱う
   - name: quiz
     description: 理解度チェックAPI
   - name: chat
@@ -670,14 +670,14 @@ paths:
   /v1/materials/{material_id}/annotations:
     get:
       operationId: listMaterialAnnotations
-      summary: 教材に書いた自分の注釈の一覧を取得する
+      summary: 教材に書いた自分のメモの一覧を取得する
       description: |
-        教材閲覧ページの注釈一覧に使う。自分がその教材に書いた注釈を区切らずにすべて返す。
+        教材閲覧ページでメモの一覧を表示するために使う。自分がその教材に書いたメモを、ページに分けずにすべて返す。
         並びは作成日時の新しい順で、同じ作成日時は ID の昇順。ページ順などへの並べ替えはクライアントが行う。
         ドキュメントをまたいで同じ一覧を返す。
 
         受講生として閲覧できない教材（提供終了したコースの教材・非公開の教材を含む）は、
-        本人の注釈があっても 404 を返す。
+        本人のメモがあっても 404 を返す。
       tags:
         - annotations
       security:
@@ -692,7 +692,7 @@ paths:
           description: 教材のID
       responses:
         '200':
-          description: 自分の注釈の一覧
+          description: 自分のメモの一覧
           content:
             application/json:
               schema:
@@ -734,11 +734,11 @@ paths:
   /v1/materials/{material_id}/notes:
     post:
       operationId: createMaterialNote
-      summary: 教材にメモを作成する
+      summary: 教材に付箋を作成する
       description: |
-        教材閲覧ページでメモの自動保存の最初の送信に使う。ID はクライアントが発行する。
+        教材閲覧ページで付箋を自動保存するとき、最初の送信に使う。ID はクライアントが発行する。
 
-        同じ ID のメモがこの教材に既にある場合は、新しく作らずに既存のメモを 200 で返す（再送しても重複しない）。
+        同じ ID の付箋がこの教材に既にある場合は、新しく作らずに既存の付箋を 200 で返す（再送しても重複しない）。
         このとき要求の本文で上書きしないため、返った本文が送った本文と違えば、クライアントは続けて `updateNote` を送る。
       tags:
         - annotations
@@ -760,13 +760,13 @@ paths:
               $ref: '#/components/schemas/CreateNoteRequest'
       responses:
         '200':
-          description: 同じ ID のメモが既にあり、そのメモを返した
+          description: 同じ ID の付箋が既にあったため、その付箋を返した
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Note'
         '201':
-          description: メモを作成した
+          description: 付箋を作成した
           content:
             application/json:
               schema:
@@ -791,8 +791,8 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: |
-            この教材の自分の注釈が件数の上限に達している（`error_code: annotation_limit_reached`）、
-            または ID が別の注釈で使われている（`error_code: annotation_id_conflict`。その ID が使用中であることは分かるが、所有者や内容は返さない）
+            この教材の自分のメモが件数の上限に達している（`error_code: annotation_limit_reached`）、
+            または ID が別のメモで使われている（`error_code: annotation_id_conflict`。その ID が使用中であることは分かるが、所有者や内容は返さない）
           content:
             application/json:
               schema:
@@ -816,9 +816,9 @@ paths:
   /v1/notes/{note_id}:
     patch:
       operationId: updateNote
-      summary: 自分のメモの本文を更新する
+      summary: 自分の付箋の本文を更新する
       description: |
-        メモの自動保存の 2 回目以降の送信に使う。本文を置き換え、作成日時とページ参照は変えない。
+        付箋を自動保存するとき、2 回目以降の送信に使う。本文を置き換え、作成日時とページ参照は変えない。
         同時に更新した場合は後に保存した内容が残る。教材を閲覧できなくなった後や、教材が削除された後も更新できる。
       tags:
         - annotations
@@ -831,7 +831,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: メモのID
+          description: 付箋のID
       requestBody:
         required: true
         content:
@@ -840,7 +840,7 @@ paths:
               $ref: '#/components/schemas/UpdateNoteRequest'
       responses:
         '204':
-          description: メモを更新した
+          description: 付箋を更新した
         '401':
           description: 認証エラー（トークンが無効または期限切れ）
           content:
@@ -854,7 +854,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
-          description: メモが存在しない、または自分のメモではない
+          description: 付箋が存在しない、または自分の付箋ではない
           content:
             application/json:
               schema:
@@ -875,9 +875,9 @@ paths:
       x-authz-filter: annotation[owner]
     delete:
       operationId: deleteNote
-      summary: 自分のメモを削除する
+      summary: 自分の付箋を削除する
       description: |
-        教材を閲覧できなくなった後や、教材が削除された後も削除できる。削除したメモは戻せない。
+        教材を閲覧できなくなった後や、教材が削除された後も削除できる。削除した付箋は戻せない。
       tags:
         - annotations
       security:
@@ -889,10 +889,10 @@ paths:
           schema:
             type: string
             format: uuid
-          description: メモのID
+          description: 付箋のID
       responses:
         '204':
-          description: メモを削除した
+          description: 付箋を削除した
         '401':
           description: 認証エラー（トークンが無効または期限切れ）
           content:
@@ -907,7 +907,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: |
-            メモが存在しない（削除済みを含む）、または自分のメモではない。
+            付箋が存在しない（削除済みを含む）、または自分の付箋ではない。
             削除の再送で 404 が返った場合、クライアントは削除済みとして扱える
           content:
             application/json:
@@ -962,8 +962,10 @@ paths:
         ThreadConfirmed より前の例外では `data-thread` を送らず、
         `start` → `start-step` → `text-start` → `text-end` → `finish-step` → `error` →
         `finish(reason: error)` → `[DONE]` で閉じる。
-        生成失敗・リクエスト単位の利用上限・保存前の予期しない例外では今回の往復を保存せず、
+        生成失敗・リクエスト単位の利用上限・保存前の予期しない例外では今回の回答を保存せず、
         `data-sequence` を送らずに `error` と `finish(reason: error)` で閉じる。
+        質問は、回答を作り始める前に保存するサーバーでは残る。その場合も、`parent` を指定した編集の失敗では
+        表示中の枝を編集前のままにする。
         DB 保存後に完了メタデータを確定できない場合は、保存済みでも `data-sequence` を送らず、
         `error(errorCode: save_result_unconfirmed)` と `finish(reason: error)` で閉じる。
         週次利用上限によるターン内停止は生成済み内容を保存するため、`data-sequence` の後に

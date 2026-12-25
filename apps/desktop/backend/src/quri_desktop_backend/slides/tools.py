@@ -98,7 +98,7 @@ class SlideTools:
     def read_slide_artifact_guide(self) -> str:
         """スライドの原稿（Marp の Markdown）の書き方を読む。原稿を書く前に読む。"""
         # 図の種類ごとの書き方は、使う種類だけを load_capability で読み込ませる（figure_capabilities）
-        return _GUIDE.read_text()
+        return _GUIDE.read_text(encoding="utf-8")
 
     def list_slide_artifacts(self) -> str:
         """これまでに作ったスライドを、新しく作った・直した順に返す（ID・題・最新のチェックポイント・枚数）。"""
