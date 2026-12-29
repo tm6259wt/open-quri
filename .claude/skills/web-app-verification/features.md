@@ -1,0 +1,26 @@
+# Web app features
+
+What learning-app does when it is connected to demo-api, how to reach each feature, and what shows that it works. Commands are `./verify.mjs` commands; see the `web-app-verification` Skill. Add an entry in the PR that adds the feature, after driving it. Do not list features that are only planned.
+
+Names in `<…>` come from the index in use. `status` lists the materials; `snapshot` prints the other names.
+
+## Materials
+
+- **Open a material**: from the home screen, click the course and then the material. `open-material '<material>'` does both. The course screen lists the lectures above the materials, often under the same names: 「未定 <lecture>」 is the lecture, 「<material>」 or 「<material> PDF」 the material. The other way is the sidebar: `click 'role=complementary >> role=button[name="展開する"]'`, `click 'role=complementary >> role=button[name="<lecture>"]'`, `wait 'role=main >> role=heading[name="<lecture>"]'`, `click 'role=main >> [data-card-body]:has-text("<material>")'`, and `wait 'role=button[name="新規チャット"]'`. Works when the material is on the left (`role=main`) and the chat on the right: `open-material` prints 「左側: PDF（<count> ページ）」 or 「左側: ノートブック」 and exits with zero.
+  - A `.md` or `.txt` material does not meet this today. The page opens, but the left side says 「利用できないコンテンツです」 and `open-material` exits non-zero. The chat beside it still works.
+  - A PDF or a notebook cannot be put in an index with the tools of this repository: `scripts/build_index.py` stops with 「対応していない教材形式です」. So no material is both shown on the left and searched by the AI, unless a ready-made index is handed out.
+- **Read a PDF material**: needs an index that lists a PDF. Open it and scroll: `eval 'document.querySelector("main [data-page-number=\"44\"]").scrollIntoView()'`. Works when the page is drawn, not blank, and the count at the top follows (「44 / 148」). 「拡大表示」 and 「全体表示」 change the size next to them. The viewer loads its worker and character maps from unpkg.com.
+
+## Chat beside a material
+
+- **Ask beside a material**: open a material, then `ask '<question>' <name>`. The chat opens with 「この教材について質問してみましょう」. Works when `ask` prints the URL of the material as 「質問した画面」, the answer ends under the question, `scope` in `request.json` has the lecture of the material, and the last line of `system-prompt.txt` names the same course and lecture. For a question the material answers, `answer_basis.answer_type` in `trace.json` is `grounded` and `citations` names the material.
+  - The AI is told the course and the lecture only. The material that is open, the page on the screen, and selected text are not in `system-prompt.txt` or `trace.json`. Selecting text on a page offers nothing.
+  - The paperclip in this chat offers nothing: 「追加可能な情報源がありません」.
+- **See what an answer is based on**: under a grounded answer, `click 'role=button[name=/件の引用元/]'`, then `click '[data-slot=citation-source-card] >> nth=0'`. Works when a dialog with the name of the material shows a passage, and that passage starts like the block with the same `block_id` in `trace.json`. An answer that is not based on the materials has no such button. For a `.md` material the dialog also says 「利用できないコンテンツです」 above the passage.
+- **Continue an earlier chat**: on the page of the same material, `click 'role=button[name="チャット履歴"]'`, then `click 'role=dialog >> role=button[name="<first question>"]'`, and `ask` something that only makes sense after the previous answer. Works when the answer follows on from it, `request.json` has `thread_id` and no `scope`, and `thread.json` has all messages in order. After `stop` and `start` without `--fresh`, the chat is still in the list and opens with its answer. 「新規チャット」 starts over with an empty chat.
+- **Get no answer**: `stop`, then `OMLX_BASE_URL=http://127.0.0.1:9/v1 ./verify.mjs start --fresh` (with `LLM_PROVIDER=omlx`), and `ask`. Works when a red line above the input says that no answer came, the question stays on the screen, and the input can be used again. The line does not name the cause; `ask` prints it from the log, and exits non-zero. `status` fails at 「AI」 in this state.
+
+## Chat from the course and lecture screens
+
+- **Ask with a material attached**: on the course screen (`open /`, then click the course) or a lecture screen, `click 'role=main >> form button >> nth=0'` (the paperclip has no name), choose a material in the dialog, `press Escape`, and `ask`. Works when the name of the material is shown in the input before sending, the chat opens on its own page, and `references` is in both `request.json` and `thread.json`.
+  - The AI is not told about the attachment: it is not in `system-prompt.txt` or `trace.json`, and the AI cannot name the attached material.
