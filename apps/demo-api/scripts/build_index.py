@@ -9,7 +9,11 @@
     LLM_PROVIDER=gemini GEMINI_API_KEY=... uv run python scripts/build_index.py \\
         --materials-dir data/materials --output data/index.sqlite
 
-LLM_PROVIDER と API キーは、サーバと同じく環境変数か .env から読む。索引には使った埋め込み
+    # oMLX の接続先とキーを .env に設定し、既存の索引を残して別のファイルに作る場合
+    LLM_PROVIDER=omlx uv run python scripts/build_index.py \\
+        --materials-dir data/materials --output data/index.omlx.sqlite
+
+LLM_PROVIDER、API キー、oMLX の接続先は、サーバと同じく環境変数か .env から読む。索引には使った埋め込み
 モデルが記録され、サーバは起動時に、同じ LLM_PROVIDER の埋め込みで作られた索引かを確かめる。
 教材ディレクトリの形式は apps/demo-api/README.md を参照。
 """
@@ -46,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         embedder = create_llm_provider(AgentSettings()).create_embedder()
     except RuntimeError as e:
-        print(f"エラー: {e}\nチャンクの埋め込みの生成に API キーが必要です。", file=sys.stderr)
+        print(f"エラー: {e}", file=sys.stderr)
         return 1
 
     try:

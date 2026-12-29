@@ -101,3 +101,17 @@ class TestDevScript:
         assert "MSW モックモードで起動します" in out
         assert "  - GEMINI_API_KEY が設定されていません（LLM_PROVIDER=gemini）。" in out
         assert "[fake pnpm] --filter learning-app dev VITE_API_BASE_URL=\n" in out
+
+    def test_envで指定したoMLXの索引だけがあれば起動する(self, fake_repo: Path) -> None:
+        data = fake_repo / "apps/demo-api/data"
+        (data / "index.sqlite").rename(data / "index.omlx.sqlite")
+        out = _run_dev(
+            fake_repo,
+            "LLM_PROVIDER=omlx\n"
+            "OMLX_BASE_URL=http://omlx.test/v1\n"
+            "OMLX_API_KEY=fake\n"
+            "ANSWER_AGENT_MODEL_NAME=local\n"
+            "INDEX_DB_PATH=data/index.omlx.sqlite\n",
+        )
+        assert "LLM_PROVIDER=omlx) と learning-app を起動します" in out
+        assert "VITE_API_BASE_URL=http://localhost:8001" in out

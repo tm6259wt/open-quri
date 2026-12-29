@@ -2,7 +2,7 @@
 
 OpenAIEmbedder は matsuolab/quri の `infra/s3_vectors/helpers.py` の embed_text と同じモデル・
 呼び出しをローカル用に切り出したもの。GeminiEmbedder は、Gemini API の無料枠だけで
-demo-api を動かすためのもの。どちらもクエリ埋め込みは利用者自身の API キーで生成する。
+demo-api を動かすためのもの。OmlxEmbedder はローカルの oMLX で埋め込みを生成する。
 """
 
 from typing import Literal, Protocol
@@ -16,6 +16,7 @@ from src.infrastructure.index_db import EmbeddingModel
 OPENAI_EMBEDDING_MODEL = EmbeddingModel(name="text-embedding-3-large", dimensions=3072)
 # 総当たりのコサイン類似度を Python で計算するため、既定の 3072 次元より小さい 768 次元にする
 GEMINI_EMBEDDING_MODEL = EmbeddingModel(name="gemini-embedding-001", dimensions=768)
+OMLX_EMBEDDING_MODEL = EmbeddingModel(name="embeddinggemma-2-bf16", dimensions=768)
 
 
 class Embedder(Protocol):
@@ -86,3 +87,31 @@ class GeminiEmbedder:
         if resp.embeddings is None:
             raise ValueError("Gemini API の応答に埋め込みが含まれていません")
         return [list(e.values or []) for e in resp.embeddings]
+
+
+class OmlxEmbedder:
+    """EmbeddingGemma 2 の検索用と文書用の接頭辞を使い分ける。"""
+
+    model = OMLX_EMBEDDING_MODEL
+
+    def __init__(self, client: AsyncOpenAI):
+        self._client = client
+
+    async def embed(self, text: str) -> list[float]:
+        (vector,) = await self._embed([f"task: search result | query: {text}"])
+        return vector
+
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        return await self._embed([f"title: none | text: {text}" for text in texts])
+
+    async def _embed(self, texts: list[str]) -> list[list[float]]:
+        resp = await self._client.embeddings.create(
+            input=texts, model=self.model.name, encoding_format="float"
+        )
+        for item in resp.data:
+            if len(item.embedding) != self.model.dimensions:
+                raise ValueError(
+                    f"{self.model.name} の埋め込みは {self.model.dimensions} 次元を期待しましたが、"
+                    f"{len(item.embedding)} 次元でした"
+                )
+        return [d.embedding for d in sorted(resp.data, key=lambda d: d.index)]
