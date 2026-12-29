@@ -1,16 +1,14 @@
-"""Gemini の埋め込み（GeminiEmbedder）のテスト
-
-google-genai の SDK はそのまま使い、HTTP だけを差し替えて、Gemini API に送る内容と
-返ってきた埋め込みの扱いを確かめる。
-"""
+"""Gemini と oMLX の HTTP 通信を差し替え、埋め込みの入力と応答の扱いを確かめる。"""
 
 import json
 
 import httpx
+import pytest
 from google import genai
 from google.genai import types
+from openai import AsyncOpenAI
 
-from src.infrastructure.embeddings import GEMINI_EMBEDDING_MODEL, GeminiEmbedder
+from src.infrastructure.embeddings import GEMINI_EMBEDDING_MODEL, GeminiEmbedder, OmlxEmbedder
 
 _BATCH_EMBED_PATH = f"/v1beta/models/{GEMINI_EMBEDDING_MODEL.name}:batchEmbedContents"
 
@@ -73,3 +71,49 @@ class TestGeminiEmbedder:
 
         assert embedder.model == GEMINI_EMBEDDING_MODEL
         assert GEMINI_EMBEDDING_MODEL.name == "gemini-embedding-001"
+
+
+def _omlx_client(handler) -> AsyncOpenAI:
+    return AsyncOpenAI(
+        api_key="fake",
+        base_url="http://omlx.test/v1",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+
+
+async def test_oMLXで教材に文書用の接頭辞を付けて入力順に戻す() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/embeddings"
+        body = json.loads(request.content)
+        assert body["model"] == "embeddinggemma-2-bf16"
+        assert body["encoding_format"] == "float"
+        assert body["input"] == ["title: none | text: 甲", "title: none | text: 乙"]
+        return httpx.Response(
+            200, json={"data": [{"index": i, "embedding": [float(i)] * 768} for i in (1, 0)]}
+        )
+
+    async with _omlx_client(respond) as client:
+        assert await OmlxEmbedder(client).embed_batch(["甲", "乙"]) == [[0.0] * 768, [1.0] * 768]
+
+
+async def test_oMLXで質問には検索用の接頭辞を付ける() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["input"] == ["task: search result | query: 質問"]
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.5] * 768}]})
+
+    async with _omlx_client(respond) as client:
+        assert await OmlxEmbedder(client).embed("質問") == [0.5] * 768
+
+
+async def test_oMLXの応答に索引と次元数が異なるベクトルがあれば拒否する() -> None:
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": [{"index": 0, "embedding": [0.5] * 768}, {"index": 1, "embedding": [0.5]}]
+            },
+        )
+
+    async with _omlx_client(respond) as client:
+        with pytest.raises(ValueError, match="768"):
+            await OmlxEmbedder(client).embed_batch(["甲", "乙"])

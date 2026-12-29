@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pnpm dev のエントリポイント。
 #
-# demo-api の前提（uv / LLM_PROVIDER に対応する API キー / ANSWER_AGENT_MODEL_NAME /
+# demo-api の前提（uv / LLM_PROVIDER に対応する接続設定 / ANSWER_AGENT_MODEL_NAME /
 # 教材索引）が揃っていれば demo-api + learning-app を同時起動し、揃っていなければ案内を表示して
 # MSW モックモード（Phase 1 と同じ）で learning-app のみを起動する。
 set -euo pipefail
@@ -9,7 +9,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEMO_API_DIR="$ROOT/apps/demo-api"
 DEMO_API_PORT="${DEMO_API_PORT:-8001}"
-INDEX_DB_PATH="${INDEX_DB_PATH:-$DEMO_API_DIR/data/index.sqlite}"
 
 missing=()
 
@@ -23,9 +22,6 @@ else
     missing+=("$(printf '%s\n%s' "$llm_provider" "$(cat "$check_stderr")" | sed '/^$/d')")
   fi
   rm -f "$check_stderr"
-fi
-if [ ! -f "$INDEX_DB_PATH" ]; then
-  missing+=("教材索引が見つかりません: $INDEX_DB_PATH（apps/demo-api/README.md の手順で生成）")
 fi
 
 if [ ${#missing[@]} -gt 0 ]; then
@@ -65,7 +61,7 @@ fi
 # システムプロンプト（packages/chat-core）や demo-api のコードを保存すると、demo-api を自動で再起動する
 (
   cd "$DEMO_API_DIR"
-  INDEX_DB_PATH="$INDEX_DB_PATH" exec uv run uvicorn "src.main:create_app" --factory --host 127.0.0.1 --port "$DEMO_API_PORT" \
+  exec uv run uvicorn "src.main:create_app" --factory --host 127.0.0.1 --port "$DEMO_API_PORT" \
     --reload --reload-dir src --reload-dir ../../packages/chat-core/src
 ) &
 DEMO_API_PID=$!
