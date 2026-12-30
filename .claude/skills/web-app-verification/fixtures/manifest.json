@@ -1,0 +1,17 @@
+{
+  "courses": [
+    {
+      "slug": "computing",
+      "title": "コンピュータの仕組み",
+      "lectures": [
+        {
+          "slug": "cache",
+          "title": "キャッシュの仕組み",
+          "materials": [
+            { "title": "LRU で何を捨てるか", "file": "lru.pdf" }
+          ]
+        }
+      ]
+    }
+  ]
+}

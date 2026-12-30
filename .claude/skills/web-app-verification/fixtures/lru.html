@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>LRU で何を捨てるか</title>
+<style>
+  /* ast-grep-ignore: css-raw-color -- PDF にする教材の色で、アプリの画面には出ない */
+  :root { --ink: #15334c; --accent: #087869; --paper: #f5f8f7; --shelf: #dbeae7 }
+  @page { size: 1120px 630px; margin: 0 }
+  body { margin: 0; font: 28px/1.7 "Noto Sans CJK JP"; color: var(--ink) }
+  section {
+    box-sizing: border-box;
+    height: 630px;
+    padding: 72px;
+    border-top: 14px solid var(--accent);
+    background: var(--paper);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    break-after: page;
+  }
+  h1 { font-size: 50px; margin: 18px 0 }
+  p { margin: 12px 0 }
+  strong { color: var(--accent) }
+  .figure { flex-direction: row; align-items: center; gap: 32px }
+  canvas { width: 584px }
+</style>
+<section>
+  <strong>キャッシュの仕組み　／　LRU</strong>
+  <h1>しばらく使っていない物から順に捨てる</h1>
+  <p>キャッシュは、もう一度すぐに取り出せるように、<br>使ったデータを手元に残しておく場所です。</p>
+  <p>使えるメモリには限りがあります。満杯になったら、<br>最後に使った時刻がいちばん古い物を捨てて、空きを作ります。</p>
+</section>
+<section class="figure">
+  <canvas width="1168" height="816"></canvas>
+  <p>満杯の所に D が届く。</p>
+</section>
+<section>
+  <strong>前の図の続き　／　LRU</strong>
+  <h1>次に入れるのは E</h1>
+  <p>D を入れてから、ほかの物はまだ使っていません。</p>
+  <p>同様の流れで、E が来たときに捨てる物を決める。</p>
+</section>
+<script>
+  const ctx = document.querySelector('canvas').getContext('2d')
+  const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name)
+  ctx.scale(2, 2)
+  ctx.font = 'bold 26px "Noto Sans CJK JP"'
+  ctx.fillStyle = color('--ink')
+  ctx.fillText('キャッシュの容量は 3 個', 16, 42)
+  ctx.fillText('最後に使った時刻', 194, 95)
+  for (const [i, time] of ['1 分前', '20 分前', '5 時間前'].entries()) {
+    const y = 116 + 96 * i
+    ctx.fillStyle = color('--shelf')
+    ctx.fillRect(16, y, 402, 82)
+    ctx.fillStyle = color('--ink')
+    ctx.fillText('ABC'[i], 52, y + 51)
+    ctx.fillText(time, 194, y + 51)
+  }
+  ctx.fillStyle = color('--accent')
+  ctx.fillRect(492, 212, 82, 82)
+  ctx.fillText('←', 439, 262)
+  ctx.fillStyle = 'white'
+  ctx.fillText('D', 523, 262)
+</script>
+</html>
