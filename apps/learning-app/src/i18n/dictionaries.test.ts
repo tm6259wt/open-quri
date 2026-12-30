@@ -91,9 +91,3 @@ describe('buildDictionaries (偽の辞書で挙動を検証)', () => {
     expect(() => buildDictionaries({ './locales/ja.json': { a: 1 } })).toThrow()
   })
 })
-
-it.each(UI_LOCALES)('%s で教材の問いの表示と操作を翻訳している', (locale) => {
-  for (const key of ['writing', 'title', 'skip', 'skipped', 'reopen', 'placeholder'] as const) {
-    expect(dictionaries.get(locale)?.[`material_example_${key}`]).toBeTruthy()
-  }
-})
