@@ -7,10 +7,10 @@ from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
+from quri_chat_core.domain.value_objects.focus_view import PageText, PassageView
 from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
-from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
-from quri_chat_core.infrastructure.passage_question_writer import (
-    PydanticAIPassageQuestionWriter,
+from quri_chat_core.infrastructure.focus_question_writer import (
+    PydanticAIFocusQuestionWriter,
     question_problems,
 )
 
@@ -108,7 +108,7 @@ async def test_指摘と前の案を渡して作り直す(first):
         ]
     )
     records = []
-    writer = PydanticAIPassageQuestionWriter(_model(replies, calls), trace_sink=records.append)
+    writer = PydanticAIFocusQuestionWriter(_model(replies, calls), trace_sink=records.append)
     assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
     assert not replies
     assert first in calls[-2]
@@ -144,7 +144,7 @@ async def test_作るときと照らすときで最後のメッセージより�
         args = {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}
         return ModelResponse(parts=[ToolCallPart(tool.name, args if kind == "Question" else {})])
 
-    writer = PydanticAIPassageQuestionWriter(FunctionModel(respond))
+    writer = PydanticAIFocusQuestionWriter(FunctionModel(respond))
     assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
     write, check = heads
     assert write == check
@@ -156,7 +156,7 @@ async def test_二回作り直しても指摘が残れば出さない():
         ("Question", {"question": "何が違いますか？", "main_point": "要点", "answer": "下書き"}),
         ("Problems", {"problems": ["not answerable"]}),
     ] * 3
-    writer = PydanticAIPassageQuestionWriter(_model(replies, calls))
+    writer = PydanticAIFocusQuestionWriter(_model(replies, calls))
     assert await writer.write(view=_VIEW, question="質問", explanation="説明") is None
     assert not replies
 
@@ -165,19 +165,38 @@ async def test_モデルが返せない回があれば作り直す():
     failure = UnexpectedModelBehavior("token limit")
     question = {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}
     replies, records = [failure, ("Question", question), ("Fine", {})], []
-    writer = PydanticAIPassageQuestionWriter(_model(replies, []), trace_sink=records.append)
+    writer = PydanticAIFocusQuestionWriter(_model(replies, []), trace_sink=records.append)
     assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
     assert [(item.text, item.problems) for item in records[0].tries] == [
         (None, ("token limit",)),
         ("何が起きますか？", ()),
     ]
-    writer = PydanticAIPassageQuestionWriter(_model([failure] * 3, []))
+    writer = PydanticAIFocusQuestionWriter(_model([failure] * 3, []))
     with pytest.raises(UnexpectedModelBehavior):
         await writer.write(view=_VIEW, question="質問", explanation="説明")
 
 
 async def test_空白だけの出力を問いなしの判断にしない():
     replies = [("Question", {"question": "   ", "main_point": "要点", "answer": "下書き"})] * 6
-    writer = PydanticAIPassageQuestionWriter(_model(replies, []))
+    writer = PydanticAIFocusQuestionWriter(_model(replies, []))
     with pytest.raises(UnexpectedModelBehavior):
         await writer.write(view=_VIEW, question="質問", explanation="説明")
+
+
+async def test_囲んだ所について問いを作り照らす():
+    from quri_chat_core.domain.value_objects.focus_view import PagePicture, RegionView
+    from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
+
+    calls = []
+    replies = [
+        ("Question", {"question": "何が変わりますか？", "main_point": "要点", "answer": "答え"}),
+        ("Fine", {}),
+    ]
+    writer = PydanticAIFocusQuestionWriter(_model(replies, calls))
+    picture = PagePicture(b"png", "image/png", 400, 300)
+    view = RegionView(MaterialRegion(uuid4(), 1, PageBox(0, 0, 1, 1)), "教材", (), picture, picture)
+    assert (
+        await writer.write(view=view, question="質問", explanation="説明") == "何が変わりますか？"
+    )
+    assert len(calls) == 2
+    assert all("circled part" in task and "passage" not in task for task in calls)

@@ -1168,8 +1168,27 @@ export interface components {
             page_number: number;
             text: string;
         };
+        /** @description ページの中の四角い範囲。画面に出したページの幅と高さを 1 とし、左上の角を 0 とする。 ページからはみ出す範囲は 422 で断る。 */
+        PageBox: {
+            left: number;
+            top: number;
+            width: number;
+            height: number;
+        };
+        /** @description 学習者が教材のページで囲んだ所。図や表のように、文字として選べない所も指せる。 */
+        MaterialRegion: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "material_region";
+            /** Format: uuid */
+            material_id: string;
+            page_number: number;
+            box: components["schemas"]["PageBox"];
+        };
         /** @description この質問が教材のどこについてのものかを示す。 */
-        MessageFocus: components["schemas"]["MaterialPassage"];
+        MessageFocus: components["schemas"]["MaterialPassage"] | components["schemas"]["MaterialRegion"];
         ChatRequest: {
             /**
              * @description ユーザーメッセージ本文

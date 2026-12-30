@@ -424,7 +424,9 @@ function PassageQuote({
   const quote = (
     <span className="flex min-w-0 items-center gap-2 border-s-2 border-accent ps-2 text-sm text-secondary-foreground">
       <bdi className="shrink-0 font-medium">{t('material_note_page', { page })}</bdi>
-      <bdi className="truncate">{focus.text}</bdi>
+      <bdi className="truncate">
+        {focus.type === 'material_passage' ? focus.text : t('material_region')}
+      </bdi>
     </span>
   )
   return navigation?.materialId === focus.material_id && page <= navigation.count ? (

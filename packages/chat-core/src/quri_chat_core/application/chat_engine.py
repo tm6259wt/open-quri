@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 from quri_chat_core.domain.entities.message import Message
-from quri_chat_core.domain.value_objects.passage_view import PassageView
+from quri_chat_core.domain.value_objects.focus_view import FocusView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 
 from .chat_engine_event import ChatEngineEvent
@@ -26,7 +26,7 @@ class ChatEngine(Protocol):
         message: str,
         history: tuple[Message, ...],
         resolved_scope: ResolvedScope | None = None,
-        passage: PassageView | None = None,
+        focus_view: FocusView | None = None,
     ) -> AsyncIterator[ChatEngineEvent]:
         """LLMからのストリーミング回答を生成する
 
@@ -34,7 +34,7 @@ class ChatEngine(Protocol):
             message: ユーザーからの新しいメッセージ
             history: 過去のメッセージ履歴（古い順）
             resolved_scope: 解決済みスコープ情報（コース名・講義名・slug）
-            passage: 学習者が選んだ文とその前後のページ
+            focus_view: 学習者が選んだ文または囲んだ所とその前後のページ
 
         Yields:
             ChatEngineEvent（TextDelta / SourceDocument / ReasoningStarted /

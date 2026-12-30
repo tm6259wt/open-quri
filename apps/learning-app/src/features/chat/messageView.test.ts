@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { serverMessageToStore } from './lib/server-mappers'
-import { toChatMessageItemFromStore, toChatMessageItemFromServer } from './messageView'
-import type { ChatMessage as StoreChatMessage } from './stores/chatStore'
+import { isSameFocus, toChatMessageItemFromStore, toChatMessageItemFromServer } from './messageView'
+import type { ChatMessage as StoreChatMessage, MessageFocus } from './stores/chatStore'
 
 const baseStoreMessage: StoreChatMessage = {
   id: 'm1',
@@ -219,4 +219,22 @@ it('会話を開いた直後もストアに復元した後も説明に問いが�
   expect(toChatMessageItemFromStore(serverMessageToStore(message)).passageQuestion).toBe(
     '何が残る？'
   )
+})
+
+describe('isSameFocus', () => {
+  const place = { material_id: 'lru', page_number: 2 }
+  const box = { left: 0.1, top: 0.6, width: 0.4, height: 0.2 }
+  const region: MessageFocus = { type: 'material_region', ...place, box }
+
+  it.each<[string, MessageFocus | undefined, boolean]>([
+    ['同じ範囲', { ...region, box: { ...box } }, true],
+    ['左端だけ違う範囲', { ...region, box: { ...box, left: 0.2 } }, false],
+    ['高さだけ違う範囲', { ...region, box: { ...box, height: 0.3 } }, false],
+    ['別のページの同じ範囲', { ...region, page_number: 3 }, false],
+    ['同じページの文', { type: 'material_passage', ...place, text: 'C' }, false],
+    ['選択なし', undefined, false],
+  ])('囲んだ所と%sを見分ける', (_, other, same) => {
+    expect(isSameFocus(region, other)).toBe(same)
+    expect(isSameFocus(other, region)).toBe(same)
+  })
 })

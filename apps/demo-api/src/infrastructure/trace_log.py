@@ -19,14 +19,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TextIO
 
+from quri_chat_core.domain.value_objects.focus_view import (
+    FocusView,
+    PagePicture,
+    RegionView,
+    focus_of,
+)
+from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, MessageFocus
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.infrastructure.agent_run_state import RejectionReason
-from quri_chat_core.infrastructure.passage_question_writer import QuestionTrace
+from quri_chat_core.infrastructure.focus_question_writer import QuestionTrace
 from quri_chat_core.infrastructure.trace_record import TraceRecord
 
-from src.application.passage_questions import Decision, Explanation
+from src.application.focus_questions import Decision, Explanation
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +69,37 @@ def _local_time(value: datetime) -> str:
     return value.astimezone().isoformat(timespec="seconds")
 
 
+def _picture_size(picture: PagePicture) -> dict[str, int]:
+    return {"width": picture.width, "height": picture.height, "bytes": len(picture.data)}
+
+
+def _view_fields(view: FocusView | None) -> dict[str, Any]:
+    if view is None:
+        return {"passage": None}
+    fields = {
+        "material_title": view.material_title,
+        "page_number": focus_of(view).page_number,
+        "given_pages": [page.page_number for page in view.pages],
+        "picture": _picture_size(view.picture) if view.picture else None,
+    }
+    if isinstance(view, RegionView):
+        return {
+            "focus_type": "material_region",
+            "region": {
+                **fields,
+                "box": asdict(view.region.box),
+                "enlargement": _picture_size(view.enlargement),
+            },
+        }
+    return {"focus_type": "material_passage", "passage": {**fields, "text": view.passage.text}}
+
+
+def _question_focus(focus: MessageFocus) -> dict[str, Any]:
+    if isinstance(focus, MaterialRegion):
+        return {"focus_type": "material_region", "box": asdict(focus.box)}
+    return {"focus_type": "material_passage", "passage": focus.text}
+
+
 def format_trace_json(
     record: TraceRecord,
     *,
@@ -71,27 +109,12 @@ def format_trace_json(
 ) -> dict[str, Any]:
     """記録を JSONL の 1 行ぶんにする。jq で 1 行ずつ読めるよう、入れ子は浅く保つ"""
     basis = record.answer_basis
-    view = record.passage
     return {
         "ts": _local_time(record.started_at),
         "thread_id": str(thread_id.value),
         "sequence_id": str(sequence_id.value),
         "question": record.question,
-        "passage": {
-            "material_title": view.material_title,
-            "page_number": view.passage.page_number,
-            "text": view.passage.text,
-            "given_pages": [page.page_number for page in view.pages],
-            "picture": {
-                "width": picture.width,
-                "height": picture.height,
-                "bytes": len(picture.data),
-            }
-            if (picture := view.picture)
-            else None,
-        }
-        if view
-        else None,
+        **_view_fields(record.focus_view),
         "versions": {
             "model": record.model,
             "system_prompt_sha256": record.system_prompt_sha256,
@@ -163,17 +186,21 @@ def format_trace_text(record: TraceRecord) -> str:
     回答の本文とシステムプロンプトの全文は出さない（画面と JSONL で読める）。
     """
     lines = ["--- trace ---", _line("[question]", _one_line(record.question))]
-    if view := record.passage:
-        focus = view.passage
+    if view := record.focus_view:
+        focus = focus_of(view)
+        if isinstance(focus, MaterialRegion):
+            label, selection = "[region]", str(focus.box)
+        else:
+            label, selection = "[passage]", f"「{focus.text}」"
         pages = ", ".join(str(page.page_number) for page in view.pages)
         size = ""
         if picture := view.picture:
             size = f" {picture.width}×{picture.height} ({len(picture.data)} bytes)"
         lines.append(
             _line(
-                "[passage]",
+                label,
                 _one_line(
-                    f"{view.material_title} p.{focus.page_number} 「{focus.text}」 ({pages}){size}"
+                    f"{view.material_title} p.{focus.page_number} {selection} ({pages}){size}"
                 ),
             )
         )
@@ -258,8 +285,8 @@ class TraceLog:
                     "ts": _local_time(datetime.now(UTC)),
                     "thread_id": str(source.thread_id.value),
                     "message_id": str(message_id.value),
-                    "page": source.passage.page_number,
-                    "passage": source.passage.text,
+                    "page": source.focus.page_number,
+                    **_question_focus(source.focus),
                     "decision": decision.text,
                     **asdict(trace),
                 }

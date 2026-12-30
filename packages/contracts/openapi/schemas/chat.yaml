@@ -118,14 +118,57 @@ MaterialPassage:
       type: string
       minLength: 1
       maxLength: 2000
+PageBox:
+  type: object
+  additionalProperties: false
+  description: >-
+    ページの中の四角い範囲。画面に出したページの幅と高さを 1 とし、左上の角を 0 とする。
+    ページからはみ出す範囲は 422 で断る。
+  required: [left, top, width, height]
+  properties:
+    left:
+      type: number
+      minimum: 0
+      exclusiveMaximum: 1
+    top:
+      type: number
+      minimum: 0
+      exclusiveMaximum: 1
+    width:
+      type: number
+      exclusiveMinimum: 0
+      maximum: 1
+    height:
+      type: number
+      exclusiveMinimum: 0
+      maximum: 1
+MaterialRegion:
+  type: object
+  additionalProperties: false
+  description: 学習者が教材のページで囲んだ所。図や表のように、文字として選べない所も指せる。
+  required: [type, material_id, page_number, box]
+  properties:
+    type:
+      type: string
+      const: material_region
+    material_id:
+      type: string
+      format: uuid
+    page_number:
+      type: integer
+      minimum: 1
+    box:
+      $ref: '#/PageBox'
 MessageFocus:
   description: この質問が教材のどこについてのものかを示す。
   oneOf:
     - $ref: '#/MaterialPassage'
+    - $ref: '#/MaterialRegion'
   discriminator:
     propertyName: type
     mapping:
       material_passage: '#/MaterialPassage'
+      material_region: '#/MaterialRegion'
 PassageQuestion:
   type: object
   required: [text]

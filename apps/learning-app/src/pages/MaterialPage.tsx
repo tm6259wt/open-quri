@@ -100,9 +100,11 @@ function MaterialWorkspace({
                   materialId,
                   count: viewer.passagePages,
                   jump: (origin, page) => {
-                    const place = page === origin.page_number ? passage.placeOf(origin) : undefined
+                    const text = origin.type === 'material_passage' ? origin : undefined
+                    const place =
+                      text && page === text.page_number ? passage.placeOf(text) : undefined
                     if (!goToPassagePage(page, place)) return
-                    passage.visit(origin)
+                    if (text) passage.visit(text)
                     if (!isDesktop && chatOpen) handleToggleSidePanel()
                   },
                 }

@@ -12,9 +12,9 @@ from uuid import UUID, uuid4
 from quri_chat_core.application.chat_engine import ChatEngine
 from quri_chat_core.application.chat_engine_event import TextDelta
 from quri_chat_core.application.chat_stream_event import StreamCompleted, ThreadConfirmed
+from quri_chat_core.domain.value_objects.focus_view import PagePicture, PageText, PassageView
 from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
-from quri_chat_core.domain.value_objects.passage_view import PagePicture, PageText, PassageView
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.domain.value_objects.user_id import UserId
@@ -324,7 +324,7 @@ class TestChatUseCaseTrace:
 
 def test_選んだ文と渡したページ番号を残し本文は書き出さない() -> None:
     record = _record(
-        passage=PassageView(
+        focus_view=PassageView(
             MaterialPassage(uuid4(), 3, "選んだ文"),
             "教材",
             (PageText(2, "前の本文"), PageText(3, "本文")),
@@ -345,7 +345,7 @@ def test_選んだ文と渡したページ番号を残し本文は書き出さ�
 
 def test_画像は大きさだけを記録する() -> None:
     record = _record(
-        passage=PassageView(
+        focus_view=PassageView(
             MaterialPassage(uuid4(), 3, "選んだ文"),
             "教材",
             (PageText(3, "本文"),),
@@ -357,3 +357,23 @@ def test_画像は大きさだけを記録する() -> None:
     text = format_trace_text(record)
     assert "1280×720" in text and "7 bytes" in text
     assert "private" not in text
+
+
+def test_囲んだ範囲と画像の寸法を残し画像自体は残さない():
+    from quri_chat_core.domain.value_objects.focus_view import RegionView
+    from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
+
+    record = _record(
+        focus_view=RegionView(
+            MaterialRegion(uuid4(), 3, PageBox(0, 0, 0.5, 1)),
+            "教材",
+            (),
+            PagePicture(b"private", "image/png", 1280, 720),
+            PagePicture(b"private", "image/png", 800, 900),
+        )
+    )
+    data = format_trace_json(record, thread_id=THREAD_ID, sequence_id=SEQUENCE_ID, index=INDEX)
+    assert data["focus_type"] == "material_region"
+    assert data["region"]["box"] == {"left": 0, "top": 0, "width": 0.5, "height": 1}
+    assert data["region"]["enlargement"] == {"width": 800, "height": 900, "bytes": 7}
+    assert "private" not in json.dumps(data) + format_trace_text(record)

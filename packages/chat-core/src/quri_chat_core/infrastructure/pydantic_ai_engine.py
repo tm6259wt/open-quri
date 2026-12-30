@@ -47,8 +47,8 @@ from quri_chat_core.application.chat_engine_event import (
 )
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.retrieval import RetrievedBlock
+from quri_chat_core.domain.value_objects.focus_view import FocusView, PassageView, RegionView
 from quri_chat_core.domain.value_objects.message_role import MessageRole
-from quri_chat_core.domain.value_objects.passage_view import PassageView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 from quri_chat_core.domain.value_objects.source_document import (
     DocumentTypeLiteral,
@@ -75,8 +75,9 @@ from quri_chat_core.infrastructure.figure_instructions import (
     figure_capabilities,
 )
 from quri_chat_core.infrastructure.figure_review import FigureBlockReviewer, review_figure
+from quri_chat_core.infrastructure.focus_prompt import describe_focus, focus_prompt
 from quri_chat_core.infrastructure.passage_instructions import passage_rules
-from quri_chat_core.infrastructure.passage_prompt import passage_prompt, selected_passage
+from quri_chat_core.infrastructure.region_instructions import REGION_RULES
 from quri_chat_core.infrastructure.trace_record import TraceSink, build_trace_record
 
 logger = logging.getLogger(__name__)
@@ -208,6 +209,7 @@ _LANGUAGE_RULE = (
 )
 _BASE_SYSTEM_PROMPT = _ANSWER_RULES + _LANGUAGE_RULE
 _PASSAGE_SYSTEM_PROMPT = passage_rules(_ANSWER_BASIS_TOOL_NAME) + _LANGUAGE_RULE
+_REGION_SYSTEM_PROMPT = REGION_RULES + _LANGUAGE_RULE
 
 
 def _select_cited_blocks(
@@ -270,6 +272,13 @@ def _build_source_documents(cited_blocks: list[RetrievedBlock]) -> list[SourceDo
     return docs
 
 
+def _thinking(view: FocusView | None) -> ModelSettings | None:
+    """手元のモデルは、長く考えさせないと、図の線や割合の意味を取り違える。文は短く考えれば足りる。"""
+    if view is None:
+        return None
+    return ModelSettings(thinking="medium" if isinstance(view, RegionView) else "low")
+
+
 class PydanticAIChatEngine:
     """Pydantic AI を使用した ChatEngine 実装。
 
@@ -325,7 +334,7 @@ class PydanticAIChatEngine:
         message: str,
         history: tuple[Message, ...],
         resolved_scope: ResolvedScope | None = None,
-        passage: PassageView | None = None,
+        focus_view: FocusView | None = None,
     ) -> AsyncIterator[ChatEngineEvent]:
         """reasoning/tool/TextDelta/SourceDocument イベントを逐次 yield する。
 
@@ -333,7 +342,7 @@ class PydanticAIChatEngine:
             message: ユーザーからの新しいメッセージ
             history: 過去のメッセージ履歴（古い順）
             resolved_scope: 解決済みスコープ情報（コース名・講義名・slug）
-            passage: 学習者が選んだ文とその前後のページ
+            focus_view: 学習者が選んだ文または囲んだ所とその前後のページ
 
         Yields:
             ChatEngineEvent を逐次yield（reasoning/tool/text/source-document）。
@@ -345,7 +354,7 @@ class PydanticAIChatEngine:
         instructions = self._build_system_prompt(
             resolved_scope,
             figures_enabled=self._figures_enabled,
-            explaining_passage=passage is not None,
+            focus_view=focus_view,
         )
         if self._extra_instructions:
             instructions = f"{instructions}\n\n{self._extra_instructions}"
@@ -357,7 +366,10 @@ class PydanticAIChatEngine:
             self._model,
             instructions=instructions,
             deps_type=AgentRunState,
-            tools=[*tools, *self._extra_tools, record_answer_basis],
+            # 検索の要らない説明にツールを渡すと、使わないように頼んでも検索する
+            tools=[]
+            if isinstance(focus_view, RegionView)
+            else [*tools, *self._extra_tools, record_answer_basis],
             capabilities=list(self._capabilities),
         )
 
@@ -498,10 +510,10 @@ class PydanticAIChatEngine:
                             )
                         )
 
-        async def _run(view: PassageView | None) -> AgentRunResult[str]:
+        async def _run(view: FocusView | None) -> AgentRunResult[str]:
             return await agent.run(
-                passage_prompt(view, message) if view else message,
-                model_settings=ModelSettings(thinking="low") if view else None,
+                focus_prompt(view, message) if view else message,
+                model_settings=_thinking(view),
                 deps=deps,
                 message_history=pydantic_history,
                 usage_limits=self._run_limits,
@@ -509,14 +521,14 @@ class PydanticAIChatEngine:
             )
 
         async def _answer() -> AgentRunResult[str]:
-            """画像を受け付けないモデルでも、文字だけで答えさせる"""
-            nonlocal passage
+            """文を選んだ質問だけは、モデルが画像を拒んでも文字で説明できる。"""
+            nonlocal focus_view
             try:
-                return await _run(passage)
+                return await _run(focus_view)
             except ModelHTTPError as exc:
                 if (
-                    not passage
-                    or not passage.picture
+                    not isinstance(focus_view, PassageView)
+                    or not focus_view.picture
                     or response_started
                     or exc.status_code not in (400, 415, 422)
                 ):
@@ -526,8 +538,8 @@ class PydanticAIChatEngine:
                     self._model.model_name,
                     exc.status_code,
                 )
-                passage = replace(passage, picture=None)
-                return await _run(passage)
+                focus_view = replace(focus_view, picture=None)
+                return await _run(focus_view)
 
         run_task = asyncio.create_task(_answer())
 
@@ -612,7 +624,7 @@ class PydanticAIChatEngine:
             self._trace_sink(
                 build_trace_record(
                     question=message,
-                    passage=passage,
+                    focus_view=focus_view,
                     model=self._model.model_name,
                     system_prompt=instructions,
                     started_at=started_at,
@@ -633,10 +645,14 @@ class PydanticAIChatEngine:
         resolved_scope: ResolvedScope | None,
         *,
         figures_enabled: bool = False,
-        explaining_passage: bool = False,
+        focus_view: FocusView | None = None,
     ) -> str:
         """スコープ情報を含むシステムプロンプトを構築する"""
-        base = _PASSAGE_SYSTEM_PROMPT if explaining_passage else _BASE_SYSTEM_PROMPT
+        base = _BASE_SYSTEM_PROMPT
+        if isinstance(focus_view, RegionView):
+            base = _REGION_SYSTEM_PROMPT
+        elif focus_view:
+            base = _PASSAGE_SYSTEM_PROMPT
         if figures_enabled:
             rules = base.removesuffix(_LANGUAGE_RULE)
             base = f"{rules}{FIGURE_INSTRUCTIONS}\n\n{_LANGUAGE_RULE}"
@@ -661,7 +677,7 @@ class PydanticAIChatEngine:
             if msg.role == MessageRole.USER:
                 content = msg.content
                 if msg.focus:
-                    content = f"{selected_passage(msg.focus)}\n\n[Student]\n{content}"
+                    content = f"{describe_focus(msg.focus)}\n\n[Student]\n{content}"
                 pydantic_history.append(ModelRequest(parts=[UserPromptPart(content=content)]))
             elif msg.role == MessageRole.ASSISTANT:
                 content = msg.content

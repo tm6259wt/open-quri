@@ -1806,6 +1806,10 @@ components:
       $ref: schemas/common.yaml#/ErrorResponse
     MaterialPassage:
       $ref: schemas/chat.yaml#/MaterialPassage
+    PageBox:
+      $ref: schemas/chat.yaml#/PageBox
+    MaterialRegion:
+      $ref: schemas/chat.yaml#/MaterialRegion
     MessageFocus:
       $ref: schemas/chat.yaml#/MessageFocus
     ChatRequest:

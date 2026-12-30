@@ -11,8 +11,8 @@ from quri_chat_core.domain.value_objects.user_id import UserId
 
 from src.application.catalog import CatalogService
 from src.application.chat import ChatUseCase
-from src.application.passage_questions import PassageQuestions
-from src.application.passages import PassageReader
+from src.application.focus_questions import FocusQuestions
+from src.application.focus_reader import FocusReader
 from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 
 # 単一ユーザーモード: 全リクエストで固定の UserId を使用
@@ -31,18 +31,18 @@ def _chat_use_case(request: Request) -> ChatUseCase:
     return request.app.state.chat_use_case  # type: ignore[no-any-return]
 
 
-def _passage_reader(request: Request) -> PassageReader | None:
-    reader: PassageReader | None = request.app.state.passage_reader
+def _focus_reader(request: Request) -> FocusReader | None:
+    reader: FocusReader | None = request.app.state.focus_reader
     return reader
 
 
-def _passage_questions(request: Request) -> PassageQuestions | None:
-    questions: PassageQuestions | None = request.app.state.passage_questions
+def _focus_questions(request: Request) -> FocusQuestions | None:
+    questions: FocusQuestions | None = request.app.state.focus_questions
     return questions
 
 
-PassageQuestionsDep = Annotated[PassageQuestions | None, Depends(_passage_questions)]
-PassageReaderDep = Annotated[PassageReader | None, Depends(_passage_reader)]
+FocusQuestionsDep = Annotated[FocusQuestions | None, Depends(_focus_questions)]
+FocusReaderDep = Annotated[FocusReader | None, Depends(_focus_reader)]
 ThreadRepoDep = Annotated[SqliteThreadRepository, Depends(_thread_repo)]
 CatalogServiceDep = Annotated[CatalogService, Depends(_catalog_service)]
 ChatUseCaseDep = Annotated[ChatUseCase, Depends(_chat_use_case)]
