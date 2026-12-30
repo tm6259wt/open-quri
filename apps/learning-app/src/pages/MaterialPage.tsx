@@ -40,13 +40,13 @@ function MaterialWorkspace({
 }: Readonly<MaterialWorkspaceProps>) {
   const t = useTranslation()
   const { focus, marked } = passage
-  const returnTo = viewer.currentPage && viewer.currentPage !== marked?.page_number ? marked : null
+  const returnTo = viewer.currentPage && viewer.currentPage !== marked?.pageNumber ? marked : null
   const { chatOpen, toggleChat } = useLayoutStore()
   const isDesktop = useIsDesktop()
   const [notesOpened, setNotesOpened] = useState(false)
   const { annotationViewer, getCurrentPage, goToPage } = viewer
-  const goToPassagePage = (page: number, text?: string) => {
-    if (!goToPage(page, text)) return false
+  const goToPassagePage: typeof goToPage = (page, passage) => {
+    if (!goToPage(page, passage)) return false
     viewer.onPassagePageChange(page)
     return true
   }
@@ -100,10 +100,8 @@ function MaterialWorkspace({
                   materialId,
                   count: viewer.passagePages,
                   jump: (origin, page) => {
-                    if (
-                      !goToPassagePage(page, page === origin.page_number ? origin.text : undefined)
-                    )
-                      return
+                    const place = page === origin.page_number ? passage.placeOf(origin) : undefined
+                    if (!goToPassagePage(page, place)) return
                     passage.visit(origin)
                     if (!isDesktop && chatOpen) handleToggleSidePanel()
                   },
@@ -125,19 +123,22 @@ function MaterialWorkspace({
               viewer.passagePages === null
                 ? {}
                 : {
-                    markedPassage: marked && { pageNumber: marked.page_number, text: marked.text },
-                    renderPassageAction: ({ pageNumber, text }) => (
+                    markedPassage: marked,
+                    renderPassageAction: ({ pageNumber, text, occurrence }) => (
                       <PassageAskButton
                         text={text}
                         onAsk={() => {
                           window.getSelection()?.removeAllRanges()
                           viewer.onPassagePageChange(pageNumber)
-                          passage.select({
-                            type: 'material_passage',
-                            material_id: materialId,
-                            page_number: pageNumber,
-                            text,
-                          })
+                          passage.select(
+                            {
+                              type: 'material_passage',
+                              material_id: materialId,
+                              page_number: pageNumber,
+                              text,
+                            },
+                            occurrence
+                          )
                           if (!chatOpen) handleToggleSidePanel()
                         }}
                       />
@@ -148,10 +149,10 @@ function MaterialWorkspace({
               <div className="absolute inset-x-0 bottom-4 z-10 mx-auto w-fit rounded-full shadow-md">
                 <Button
                   className="tap-target-y"
-                  onClick={() => goToPassagePage(returnTo.page_number, returnTo.text)}
+                  onClick={() => goToPassagePage(returnTo.pageNumber, returnTo)}
                 >
                   {t('material_passage_return', {
-                    page: t('material_note_page', { page: returnTo.page_number }),
+                    page: t('material_note_page', { page: returnTo.pageNumber }),
                   })}
                 </Button>
               </div>

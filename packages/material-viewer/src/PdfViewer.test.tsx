@@ -1094,9 +1094,9 @@ describe('PdfViewer', () => {
       root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400)
       page.insertAdjacentHTML('beforeend', '<div class="textLayer">選択</div>')
       mockPassageRect(new DOMRect(200, 900, 100, 20))
-      ref.current!.goToPage(3, '選択')
+      ref.current!.goToPage(3, { text: '選択' })
       expect(root.scrollTop).toBe(710)
-      ref.current!.goToPage(3, '別の文')
+      ref.current!.goToPage(3, { text: '別の文' })
       expect(scrollIntoViewCalls.map(({ target }) => target)).toEqual([page])
     })
 

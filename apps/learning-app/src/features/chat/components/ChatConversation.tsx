@@ -55,6 +55,7 @@ import type {
   ChatInstructorQuestionDetailConfig,
   ChatMessageItem,
 } from '../types'
+import { isSameFocus } from '../messageView'
 import type { MessageFocus, StreamingState, ToolStep, TraceStepItem } from '../stores/chatStore'
 
 // --- 型定義 ---
@@ -762,18 +763,13 @@ export function ChatConversation({
                     const previous = precedingUser(messages, idx)?.focus
                     if (msg.role === 'user') {
                       const focus = msg.focus
-                      const repeat =
-                        focus &&
-                        previous?.material_id === focus.material_id &&
-                        previous.page_number === focus.page_number &&
-                        previous.text === focus.text
                       // 回答が届くまでと、届かずに止まった質問では、ステップを質問の下に出す
                       return [
                         <UserMessage
                           key={msg.id}
                           message={msg}
                           quote={
-                            focus && !repeat ? (
+                            focus && !isSameFocus(focus, previous) ? (
                               <PassageQuote focus={focus} navigation={passageNavigation} />
                             ) : null
                           }

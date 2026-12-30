@@ -28,8 +28,8 @@ it('空白だけの選択とビューアの外の選択を無視する', () => {
 it('改行や単語の境目をまたぐ選択を描き直したページから探せる', () => {
   const { root } = pages()
   const page = root.firstElementChild!
-  expect(passageRange(page, '日本語と two words')?.toString()).toBe('日本語と twowords')
-  expect(passageRange(page, '次')).toBeNull()
+  expect(passageRange(page, { text: '日本語と two words' })?.toString()).toBe('日本語と twowords')
+  expect(passageRange(page, { text: '次' })).toBeNull()
 })
 
 it('文字層の空白と改行だけを区切りにし、途中から選んだ文を再び探せる', () => {
@@ -41,5 +41,21 @@ it('文字層の空白と改行だけを区切りにし、途中から選んだ�
   range.setEnd(layer.lastChild!.firstChild!, 5)
   const text = 'abc123 年 月（例・文）：語 well-known'
   expect(selectedPassage(root, range)?.text).toBe(text)
-  expect(passageRange(root, text)?.toString()).toBe(range.toString())
+  expect(passageRange(root, { text })?.toString()).toBe(range.toString())
+})
+
+it('同じ文がページに何度も出るとき、選んだ所の文を探せる', () => {
+  const { root, range, spans } = pages()
+  const layer = spans[0].parentElement!
+  layer.innerHTML = '<span>次に入れるのは E</span><br><span>同様に、E が来たとき</span>'
+  range.selectNodeContents(layer.lastChild!.firstChild!)
+  range.setStart(layer.lastChild!.firstChild!, 4)
+  range.setEnd(layer.lastChild!.firstChild!, 5)
+  const selected = selectedPassage(root, range)!
+  expect(selected).toMatchObject({ text: 'E', occurrence: 1 })
+  const found = passageRange(root, selected)!
+  expect(found.startContainer).toBe(range.startContainer)
+  expect(found.startOffset).toBe(4)
+  // 会話を開き直した後は何番目かが分からないので、最初の物にする
+  expect(passageRange(root, { text: 'E' })?.startContainer).toBe(layer.firstChild!.firstChild!)
 })

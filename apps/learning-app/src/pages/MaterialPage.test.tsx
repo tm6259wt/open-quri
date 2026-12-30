@@ -1,3 +1,4 @@
+import type { PagePassage } from '@quri/material-viewer'
 import { describe, it, expect, vi, beforeEach, type MockInstance } from 'vitest'
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -77,12 +78,14 @@ vi.mock('@quri/material-viewer', async () => {
     onLoadSuccess,
     initialPage,
     renderPassageAction,
+    markedPassage,
     ref,
   }: {
     url: string
     onPageChange?: (page: number) => void
     onLoadSuccess?: (numPages: number) => void
-    renderPassageAction?: (selection: { pageNumber: number; text: string }) => React.ReactNode
+    renderPassageAction?: (selection: PagePassage) => React.ReactNode
+    markedPassage?: PagePassage | null
     initialPage?: number
     ref?: React.Ref<{ goToPage: (page: number) => boolean }>
   }) => {
@@ -104,8 +107,12 @@ vi.mock('@quri/material-viewer', async () => {
     }
     return React.createElement(
       'div',
-      { 'data-testid': 'pdf-viewer', 'data-initial-page': String(mountInitialPage) },
-      renderPassageAction?.({ pageNumber: 3, text: '選択した文' }),
+      {
+        'data-testid': 'pdf-viewer',
+        'data-initial-page': String(mountInitialPage),
+        'data-marked': JSON.stringify(markedPassage ?? null),
+      },
+      renderPassageAction?.({ pageNumber: 3, text: '選択した文', occurrence: 1 }),
       // onLoadSuccess(10) を発火し、親の totalPages を 10 に設定させる
       React.createElement('button', { onClick: () => onLoadSuccess?.(10) }, 'load'),
       React.createElement('button', { onClick: () => onPageChange?.(2) }, 'observe-page-2'),
@@ -1069,6 +1076,22 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     ).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: '新規チャット' }))
     expect(screen.getByText('選択した文')).toBeVisible()
+  })
+
+  it('同じ文がページに何度も出ても、選んだ所に印を付け、札を外すと消す', async () => {
+    mockApiGet.mockImplementation(async (url: string) =>
+      mockResponse(
+        url === '/v1/materials/{material_id}'
+          ? { ...mockMaterial, passage_help_enabled: true }
+          : null
+      )
+    )
+    renderMaterialPage()
+    fireEvent.click(await screen.findByText('この文を聞く'))
+    const marked = () => JSON.parse(screen.getByTestId('pdf-viewer').dataset.marked!)
+    expect(marked()).toEqual({ pageNumber: 3, text: '選択した文', occurrence: 1 })
+    fireEvent.click(screen.getByRole('button', { name: '選んだ文を外す' }))
+    expect(marked()).toBeNull()
   })
 
   it('選んだ文の札を外したら文を送らない', async () => {

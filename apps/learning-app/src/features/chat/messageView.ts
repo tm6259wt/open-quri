@@ -1,6 +1,6 @@
 import type { components } from '@quri/contracts/types'
 import type { CitationSourceItem } from '@/components/ui/citation-sources'
-import type { ChatMessage as StoreChatMessage } from './stores/chatStore'
+import type { ChatMessage as StoreChatMessage, MessageFocus } from './stores/chatStore'
 import { mapServerTraceSteps } from './stores/chatStore'
 import type { ChatMessageItem } from './types'
 
@@ -75,4 +75,14 @@ export function toChatMessageItemFromServer(m: ServerChatMessage): ChatMessageIt
     ...(m.citations.length > 0 && { citations: m.citations.map(serverCitationToItem) }),
     ...(m.trace_steps?.length && { traceSteps: mapServerTraceSteps(m.trace_steps) }),
   }
+}
+
+/** 同じ教材の同じページの、同じ文を選んだ質問か */
+export function isSameFocus(a?: MessageFocus, b?: MessageFocus) {
+  return (
+    a !== undefined &&
+    a.material_id === b?.material_id &&
+    a.page_number === b.page_number &&
+    a.text === b.text
+  )
 }

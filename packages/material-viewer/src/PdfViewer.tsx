@@ -13,7 +13,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, FileX } from 'lucide-react'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
-import { passageRange } from './pageText'
+import { passageRange, type PagePassage } from './pageText'
 import { centerPassage, PassageOverlay, type PassageProps } from './PassageOverlay'
 import { stableCacheKey } from './stableCacheKey'
 import { PdfSkeleton } from './PdfSkeleton'
@@ -129,7 +129,7 @@ export type PdfViewerFullProps = PdfViewerCommonProps &
 
 export type PdfViewerHandle = {
   /** 指定ページ（1-based）の文を中央に表示し、文がない場合はページ先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
-  goToPage: (page: number, text?: string) => boolean
+  goToPage: (page: number, passage?: Pick<PagePassage, 'text' | 'occurrence'>) => boolean
 }
 
 export type PdfViewerProps = PdfViewerPreviewProps | PdfViewerFullProps
@@ -308,7 +308,7 @@ export function PdfViewer(props: PdfViewerProps) {
   useImperativeHandle(
     props.mode === 'full' ? props.ref : undefined,
     () => ({
-      goToPage: (page: number, text?: string) => {
+      goToPage: (page, passage) => {
         // 寸法と幅の確定前は着地がずれ、幅 0（非表示）では動かないまま復元の待機だけが消える
         if (numPages == null || pageDims == null || !pageWidth) return false
         if (!Number.isInteger(page) || page < 1 || page > numPages) return false
@@ -317,7 +317,7 @@ export function PdfViewer(props: PdfViewerProps) {
         // 復元の待機を残すと、IO の通知の抑止と幅変更時の再スクロールが移動を打ち消す
         pendingRestorePageRef.current = null
         const root = ioRootRef.current
-        const rect = text ? passageRange(wrapper, text)?.getBoundingClientRect() : null
+        const rect = passage && passageRange(wrapper, passage)?.getBoundingClientRect()
         if (root && rect?.height) {
           centerPassage(root, rect.left + rect.width / 2, rect.top + rect.height / 2)
         } else {

@@ -285,7 +285,8 @@ export function MaterialViewer({
             : null,
         currentPage,
         onPassagePageChange: setCurrentPage,
-        goToPage: (pageNumber, text) => viewerRef.current?.goToPage(pageNumber, text) ?? false,
+        goToPage: (pageNumber, passage) =>
+          viewerRef.current?.goToPage(pageNumber, passage) ?? false,
       }}
     >
       {children}

@@ -23,13 +23,13 @@ function selectionAnchor(root: HTMLElement): Anchor | null {
   if (!selection?.rangeCount) return null
   const passage = selectedPassage(root, selection.getRangeAt(0))
   if (!passage) return null
-  const { pageNumber, text, end } = passage
-  const page = root.querySelector<HTMLElement>(`[data-page-number="${pageNumber}"]`)
+  const { end, ...selected } = passage
+  const page = root.querySelector<HTMLElement>(`[data-page-number="${selected.pageNumber}"]`)
   if (!page) return null
   const last = document.createRange()
   last.setStart(end.node, end.offset)
   last.setEnd(end.node, end.offset + 1)
-  return { page, selection: { pageNumber, text }, rect: last.getBoundingClientRect() }
+  return { page, selection: selected, rect: last.getBoundingClientRect() }
 }
 
 export function PassageOverlay({
@@ -90,6 +90,7 @@ export function PassageOverlay({
 
   const pageNumber = markedPassage?.pageNumber
   const text = markedPassage?.text
+  const occurrence = markedPassage?.occurrence
   const position = useRef<{ page: Element; x: number; y: number; visible: boolean } | null>(null)
   useLayoutEffect(() => {
     const container = root.current
@@ -107,7 +108,7 @@ export function PassageOverlay({
       point.visible = x >= view.left && x <= view.right && y >= view.top && y <= view.bottom
     }
     const update = () => {
-      const range = passageRange(page, text)
+      const range = passageRange(page, { text, occurrence })
       if (!range) return
       if (globalThis.CSS?.highlights && globalThis.Highlight)
         CSS.highlights.set('quri-passage', new Highlight(range))
@@ -134,7 +135,7 @@ export function PassageOverlay({
       observer.disconnect()
       globalThis.CSS?.highlights?.delete('quri-passage')
     }
-  }, [root, pageNumber, text])
+  }, [root, pageNumber, text, occurrence])
 
   const previousWidth = useRef(pageWidth)
   // 文字層は遅れて描き直されるので、変更前の文の位置を新しいページ枠に当てはめる。

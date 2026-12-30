@@ -1,4 +1,9 @@
-export type PagePassage = { pageNumber: number; text: string }
+export type PagePassage = {
+  pageNumber: number
+  text: string
+  /** 同じ文がページに何度も出るとき、その何番目か（0 から）。省略時は最初の物 */
+  occurrence?: number
+}
 
 type Position = { node: Text; offset: number }
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff01-\uff60・ー]/u
@@ -48,19 +53,30 @@ export function selectedPassage(root: Element, range: Range) {
   if (first < 0) return null
   let last = positions.length - 1
   while (last > first && !selected(positions[last], last)) last--
+  const passage = text.slice(first, last + 1)
   return {
     pageNumber: Number(page.dataset.pageNumber),
-    text: text.slice(first, last + 1),
+    text: passage,
+    occurrence: startsOf(text, passage).indexOf(first),
     end: positions[last],
   }
 }
 
-export function passageRange(page: Element, passage: string) {
+function startsOf(text: string, passage: string) {
+  const starts: number[] = []
+  for (let i = text.indexOf(passage); i >= 0; i = text.indexOf(passage, i + 1)) starts.push(i)
+  return starts
+}
+
+export function passageRange(
+  page: Element,
+  { text: passage, occurrence = 0 }: Pick<PagePassage, 'text' | 'occurrence'>
+) {
   const layer = page.querySelector('.textLayer')
   if (!layer || !passage) return null
   const { text, positions } = pageText(layer)
-  const index = text.indexOf(passage)
-  if (index < 0) return null
+  const index = startsOf(text, passage)[occurrence]
+  if (index === undefined) return null
   const start = positions[index]
   const end = positions[index + passage.length - 1]
   const range = document.createRange()
