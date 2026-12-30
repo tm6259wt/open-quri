@@ -1,3 +1,4 @@
+import type { PassageProps } from './PassageOverlay'
 import { Suspense } from 'react'
 import type { Ref } from 'react'
 import { PdfViewer } from './PdfViewer'
@@ -7,7 +8,7 @@ import { NotebookSkeleton } from './NotebookSkeleton'
 import { PdfSkeleton } from './PdfSkeleton'
 import { detectMaterialType } from './detectMaterialType'
 
-export type MaterialFullViewerProps = {
+export type MaterialFullViewerProps = PassageProps & {
   url: string
   /** キャッシュ無効化用の改訂日時（ファイル差し替え時にキャッシュを破棄する） */
   revisedAt?: string
@@ -37,6 +38,8 @@ export function MaterialFullViewer({
   zoom,
   initialPage,
   ref,
+  renderPassageAction,
+  markedPassage,
 }: MaterialFullViewerProps) {
   const materialType = detectMaterialType(url)
 
@@ -60,6 +63,8 @@ export function MaterialFullViewer({
         <PdfViewer
           url={url}
           mode="full"
+          renderPassageAction={renderPassageAction}
+          markedPassage={markedPassage}
           revisedAt={revisedAt}
           onPageChange={onPageChange}
           onLoadSuccess={onLoadSuccess}

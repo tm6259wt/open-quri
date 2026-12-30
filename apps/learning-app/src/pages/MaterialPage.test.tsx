@@ -27,6 +27,7 @@ vi.mock('@/lib/analytics', () => ({
 
 // confirmedThreadId が null ならサーバーがスレッド ID を確定せず、仮 ID が残る
 const chatStream = vi.hoisted(() => ({
+  sent: vi.fn(),
   confirmedThreadId: null as string | null,
   // 実物の sendMessage は送信時点のストアで既存 / 新規を判定するため、その時点の在否を控える。
   storeHadThreadOnSend: null as boolean | null,
@@ -39,6 +40,7 @@ vi.mock('@/features/chat/hooks/useChatStream', () => ({
         _text: string,
         options?: { threadId?: string; onThreadConfirmed?: (id: string) => void }
       ) => {
+        chatStream.sent(_text, options)
         chatStream.storeHadThreadOnSend = options?.threadId
           ? useChatStore.getState().threads.has(options.threadId)
           : null
@@ -74,11 +76,13 @@ vi.mock('@quri/material-viewer', async () => {
     onPageChange,
     onLoadSuccess,
     initialPage,
+    renderPassageAction,
     ref,
   }: {
     url: string
     onPageChange?: (page: number) => void
     onLoadSuccess?: (numPages: number) => void
+    renderPassageAction?: (selection: { pageNumber: number; text: string }) => React.ReactNode
     initialPage?: number
     ref?: React.Ref<{ goToPage: (page: number) => boolean }>
   }) => {
@@ -101,6 +105,7 @@ vi.mock('@quri/material-viewer', async () => {
     return React.createElement(
       'div',
       { 'data-testid': 'pdf-viewer', 'data-initial-page': String(mountInitialPage) },
+      renderPassageAction?.({ pageNumber: 3, text: '選択した文' }),
       // onLoadSuccess(10) を発火し、親の totalPages を 10 に設定させる
       React.createElement('button', { onClick: () => onLoadSuccess?.(10) }, 'load'),
       // IO 観測のシミュレーション: onPageChange(3) を発火させる
@@ -1008,6 +1013,113 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     useChatStore.setState({ threads: new Map(), pendingRedirects: new Map() })
     useLayoutStore.setState({ chatOpen: true })
     seedThread()
+  })
+
+  it('印のない教材では文を質問できず空の質問も送れない', async () => {
+    renderMaterialPage()
+    await screen.findByTestId('pdf-viewer')
+    expect(screen.queryByText('この文を聞く')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    expect(chatStream.sent).not.toHaveBeenCalled()
+  })
+
+  it('送る前に新規チャットを押しても入力中の文は残す', async () => {
+    mockApiGet.mockImplementation(async (url: string) =>
+      mockResponse(
+        url === '/v1/materials/{material_id}'
+          ? { ...mockMaterial, passage_help_enabled: true }
+          : null
+      )
+    )
+    renderMaterialPage()
+    fireEvent.click(await screen.findByText('この文を聞く'))
+    expect(
+      screen.getByPlaceholderText('何が分からないかを書く（空のままでも送れます）')
+    ).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: '新規チャット' }))
+    expect(screen.getByText('選択した文')).toBeVisible()
+  })
+
+  it('選んだ文の札を外したら文を送らない', async () => {
+    mockApiGet.mockImplementation(async (url: string) =>
+      mockResponse(
+        url === '/v1/materials/{material_id}'
+          ? { ...mockMaterial, passage_help_enabled: true }
+          : null
+      )
+    )
+    renderMaterialPage()
+    fireEvent.click(await screen.findByText('この文を聞く'))
+    fireEvent.click(screen.getByRole('button', { name: '選んだ文を外す' }))
+    fireEvent.change(screen.getByPlaceholderText('質問を入力…'), { target: { value: '別の質問' } })
+    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    expect(chatStream.sent).toHaveBeenCalledOnce()
+    expect(chatStream.sent.mock.calls[0][1].focus).toBeUndefined()
+  })
+
+  it('空のまま質問できるのは最初だけで、回答後の札は新規チャットで消える', async () => {
+    mockApiGet.mockImplementation(async (url: string) =>
+      mockResponse(
+        url === '/v1/materials/{material_id}'
+          ? { ...mockMaterial, passage_help_enabled: true }
+          : null
+      )
+    )
+    renderMaterialPage()
+    fireEvent.click(await screen.findByText('この文を聞く'))
+    const send = screen.getByRole('button', { name: '送信' })
+    fireEvent.click(send)
+    const focus = {
+      type: 'material_passage',
+      material_id: mockMaterial.id,
+      page_number: 3,
+      text: '選択した文',
+    }
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'chat_message_send',
+      expect.objectContaining({ has_passage: true })
+    )
+    expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain('選択した文')
+    expect(chatStream.sent).toHaveBeenCalledWith(
+      'この文の意味が分からないです。',
+      expect.objectContaining({ focus })
+    )
+    act(() =>
+      useChatStore.getState().setMessages('mock-request-token', [
+        { id: '1', role: 'user', content: '質問', timestamp: 1, focus },
+        { id: '2', role: 'assistant', content: '答え', timestamp: 2 },
+      ])
+    )
+    expect(await screen.findByText('答え')).toBeVisible()
+    expect(screen.getByRole('button', { name: '選んだ文を外す' })).toBeVisible()
+    fireEvent.click(send)
+    expect(chatStream.sent).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: '新規チャット' }))
+    expect(screen.queryByText('選択した文')).toBeNull()
+  })
+
+  it('履歴を読み直しても質問の上に選んだ文が一度だけ出る', async () => {
+    useChatStore.setState({ threads: new Map() })
+    const focus = {
+      type: 'material_passage',
+      material_id: mockMaterial.id,
+      page_number: 3,
+      text: '引用する文',
+    }
+    await openStoredThread({
+      id: THREAD_ID,
+      messages: ['質問', '回答', '続き'].map((content, i) => ({
+        id: String(i),
+        role: i === 1 ? 'assistant' : 'user',
+        content,
+        focus: i === 1 ? null : focus,
+        citations: [],
+        sent_at: '2026-08-08T00:00:00Z',
+      })),
+      instructor_questions: [],
+    })
+    expect(await screen.findByText('続き')).toBeVisible()
+    expect(screen.getAllByText('引用する文')).toHaveLength(1)
   })
 
   it('AI 回答の下にコピー・Good/Bad のアクション行と引用元カードが出る', async () => {

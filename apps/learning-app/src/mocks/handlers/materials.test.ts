@@ -128,7 +128,7 @@ describe('Materials API Handler', () => {
       expectedFiles: [
         ['mat-1', '/sample_landscape.pdf'],
         ['mat-pdf-2', '/sample_portrait.pdf'],
-        ['mat-pdf-3', '/sample_portrait.pdf'],
+        ['mat-pdf-3', expect.stringMatching(/lru\.pdf/)],
         ['mat-pdf-4', '/sample_portrait.pdf'],
       ],
     },

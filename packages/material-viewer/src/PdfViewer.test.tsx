@@ -1026,6 +1026,21 @@ describe('PdfViewer', () => {
       expect(scrollIntoViewCalls).toHaveLength(2)
     })
 
+    it('チャットで幅が変わっても、見えていた選択箇所のページを画面に残す', async () => {
+      render(
+        <PdfViewer {...defaultProps} mode="full" markedPassage={{ pageNumber: 3, text: '選択' }} />,
+        { wrapper: Wrapper }
+      )
+      await waitForPagesReady(5)
+      const page = document.querySelector('[data-page-number="3"]')!
+      act(() => ioCallback!([ioEntry(page, 0.9)], {} as IntersectionObserver))
+      resizeContainer(600)
+      expect(scrollIntoViewCalls.map(({ target }) => target)).toEqual([page])
+      act(() => ioCallback!([ioEntry(page, 0)], {} as IntersectionObserver))
+      resizeContainer(800)
+      expect(scrollIntoViewCalls).toHaveLength(1)
+    })
+
     it('pageWidth（コンテナ幅）が未確定の間は復元スクロールしない', async () => {
       // 幅が確定すると上のページの高さが変わり着地がずれるため、確定まで保留する
       mockPdfConfig.resizeContentRect = null // ResizeObserver が幅を配信しない＝pageWidth 未確定

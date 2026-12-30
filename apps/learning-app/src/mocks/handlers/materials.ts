@@ -1,3 +1,4 @@
+import lruPdf from '../../../../../.claude/skills/web-app-verification/fixtures/lru.pdf?url'
 import { http, HttpResponse, delay, passthrough } from 'msw'
 import type { components } from '@quri/contracts/types'
 
@@ -209,7 +210,7 @@ const lectureMaterials: Record<string, MockMaterialDefinition[]> = {
     { suffix: 'mat-1', title: '講義スライド', document_type: 'file', file_type: 'pdf' },
     // 一括ダウンロードを確認するため、ダウンロードできる PDF を複数置く
     { suffix: 'mat-pdf-2', title: '事前読解テキスト', document_type: 'file', file_type: 'pdf' },
-    { suffix: 'mat-pdf-3', title: '補足資料', document_type: 'file', file_type: 'pdf' },
+    { suffix: 'mat-pdf-3', title: 'LRU で何を捨てるか', document_type: 'file', file_type: 'pdf' },
     { suffix: 'mat-pdf-4', title: '演習問題集', document_type: 'file', file_type: 'pdf' },
     {
       suffix: 'mat-2',
@@ -382,7 +383,13 @@ function materialFieldsFromDefinition(def: MockMaterialDefinition) {
     document_type: def.document_type,
     file_type: def.file_type ?? null,
     google_drive_file_id: def.google_drive_file_id ?? null,
-    content_url: def.document_type === 'file' ? getSampleFileUrl(def.title, def.file_type) : null,
+    passage_help_enabled: def.suffix === 'mat-pdf-3',
+    content_url:
+      def.suffix === 'mat-pdf-3'
+        ? lruPdf
+        : def.document_type === 'file'
+          ? getSampleFileUrl(def.title, def.file_type)
+          : null,
     thumbnail_url: def.file_type === 'pdf' ? SAMPLE_PDF_COVER : null,
     external_url: def.document_type === 'link' ? (def.external_url ?? null) : null,
     indexing_status: def.indexing_status ?? ('indexed' as const),

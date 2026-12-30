@@ -1,3 +1,4 @@
+import type { MaterialFullViewerProps } from '@quri/material-viewer'
 import type { components } from '@quri/contracts/types'
 import { Children, Fragment, isValidElement, type ReactNode, useRef, useState } from 'react'
 import { Download, ExternalLink, FolderOpen, ZoomIn, ZoomOut } from 'lucide-react'
@@ -61,7 +62,10 @@ function joinHeaderActions(...groups: ReactNode[]) {
 }
 
 export type MaterialViewerContent = {
-  content: ReactNode
+  content: (
+    passage: Pick<MaterialFullViewerProps, 'markedPassage' | 'renderPassageAction'>
+  ) => ReactNode
+  passagePages: number | null
   headerActions: ReactNode
   headerStandaloneActions: ReactNode
   annotationViewer: AnnotationViewer | null
@@ -235,29 +239,37 @@ export function MaterialViewer({
     </div>
   )
 
-  const content = contentUrl ? (
-    <ErrorBoundary resetKeys={[viewerKey]} fallback={unavailable}>
-      <MaterialFullViewer
-        // key を外すと教材・ドキュメントの切替時に initialPage が読み直されない。
-        key={viewerKey}
-        url={contentUrl}
-        revisedAt={selected.revisedAt}
-        onPageChange={handlePageChange}
-        onLoadSuccess={setTotalPages}
-        theme={theme}
-        zoom={zoom}
-        initialPage={initialPage}
-        ref={viewerRef}
-      />
-    </ErrorBoundary>
-  ) : (
-    unavailable
-  )
+  const content: MaterialViewerContent['content'] = (passage) =>
+    contentUrl ? (
+      <ErrorBoundary resetKeys={[viewerKey]} fallback={unavailable}>
+        <MaterialFullViewer
+          {...passage}
+          // key を外すと教材・ドキュメントの切替時に initialPage が読み直されない。
+          key={viewerKey}
+          url={contentUrl}
+          revisedAt={selected.revisedAt}
+          onPageChange={handlePageChange}
+          onLoadSuccess={setTotalPages}
+          theme={theme}
+          zoom={zoom}
+          initialPage={initialPage}
+          ref={viewerRef}
+        />
+      </ErrorBoundary>
+    ) : (
+      unavailable
+    )
 
   return (
     <MaterialViewerSlot
       viewer={{
         content,
+        passagePages:
+          material.passage_help_enabled === true &&
+          contentUrl &&
+          detectMaterialType(contentUrl) === 'pdf'
+            ? (totalPages ?? 0)
+            : null,
         headerActions: joinHeaderActions(viewerActions, downloadAction, colabHeaderLinks),
         headerStandaloneActions: colabStandaloneAction,
         annotationViewer,

@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
+import { usePassage } from './usePassage'
 import type { MaterialScreenProps } from '@/components/screen/material/material-screen'
 import type { CitationSourceItem } from '@/components/ui/citation-sources'
 import {
@@ -59,7 +60,7 @@ type MaterialChatProps = {
   courseSlug: string
   lectureSlug?: string | null
   materialTitle: string
-  children: (chat: MaterialChatControls) => ReactNode
+  children: (chat: MaterialChatControls, passage: ReturnType<typeof usePassage>) => ReactNode
 }
 
 export function MaterialChat({
@@ -172,6 +173,7 @@ export function MaterialChat({
     return mergeInstructorQuestionMarkers(base, instructorQuestions)
   }, [thread?.messages, serverThread?.messages, instructorQuestions])
 
+  const passage = usePassage(messages)
   const handleSubmit = (text: string) => {
     // ストア未復元のまま送信すると既存スレッドへの追記が新規作成になる。
     ensureStoreThread()
@@ -194,6 +196,7 @@ export function MaterialChat({
             label: materialTitle,
           },
       references,
+      focus: passage.focus,
       onThreadConfirmed: (realThreadId) => setActiveThread({ kind: 'confirmed', id: realThreadId }),
     })
     // chat_message_send: クリック時即送信（SSE 確定前）
@@ -206,6 +209,7 @@ export function MaterialChat({
         course_slug: courseSlug,
         ...(lectureSlug ? { lecture_slug: lectureSlug } : {}),
         attached_material_count: references.length,
+        has_passage: !!passage.focus,
         message_length: text.length,
       })
     } else {
@@ -217,6 +221,7 @@ export function MaterialChat({
         course_slug: courseSlug,
         ...(lectureSlug ? { lecture_slug: lectureSlug } : {}),
         attached_material_count: references.length,
+        has_passage: !!passage.focus,
         message_length: text.length,
       })
     }
@@ -245,12 +250,14 @@ export function MaterialChat({
     // 詳細選択を残すとチャット切替後も前の詳細パネルが開き続ける。
     onNewChat: () => {
       setActiveThread(null)
+      passage.changeChat()
       clearDetailSelection()
     },
     chats: scopedChats.slice(0, 5),
     allChats: scopedChats,
     onChatClick: (thread) => {
       setActiveThread({ kind: 'confirmed', id: thread.id })
+      passage.changeChat()
       clearDetailSelection()
     },
     onRenameChat: (thread, title) => renameThread(thread.id, title),
@@ -258,7 +265,7 @@ export function MaterialChat({
 
   return (
     <>
-      {children(chat)}
+      {children(chat, passage)}
       <CitationPreviewDialog
         source={previewSource}
         onClose={() => setPreviewSource(null)}

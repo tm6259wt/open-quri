@@ -1,0 +1,3 @@
+::highlight(quri-passage) {
+  background-color: color-mix(in srgb, var(--accent, Highlight) 28%, transparent);
+}

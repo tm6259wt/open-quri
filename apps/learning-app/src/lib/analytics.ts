@@ -125,6 +125,7 @@ interface MaterialDownloadParams {
 }
 
 interface ChatMessageSendParamsNew {
+  has_passage?: boolean
   screen_name: ChatScreenName
   thread_kind: 'new'
   thread_correlation_id: string
@@ -136,6 +137,7 @@ interface ChatMessageSendParamsNew {
 }
 
 interface ChatMessageSendParamsExisting {
+  has_passage?: boolean
   screen_name: ChatScreenName
   thread_kind: 'existing'
   thread_id: string

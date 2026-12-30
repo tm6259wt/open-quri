@@ -4,6 +4,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { ExternalLink, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { PassageAskButton, PassageChip } from '@/components/material/passage-ask-button'
 import { MaterialScreen, type MaterialChatProps } from './material-screen'
 import type { ChatMessageItem } from '@/features/chat'
 import { AnnotationsPanel, type NoteSortOrder, type NoteView } from '@/features/annotations'
@@ -731,4 +732,62 @@ export const ClosingWhileSavingAnnotations: Story = {
     await expect(canvas.getByRole('button', { name: '閉じる' })).toBeDisabled()
     await expect(canvas.getByText('メモを保存しています…')).toBeVisible()
   },
+}
+
+function PassageStory({
+  text = '同様の流れで、E が来たときに捨てる物を決める。',
+}: {
+  text?: string
+}) {
+  const [selected, setSelected] = useState(true)
+  const [page, setPage] = useState(3)
+  const focus = { type: 'material_passage' as const, material_id: 'lru', page_number: 3, text }
+  return (
+    <MaterialScreen
+      onClose={() => {}}
+      currentPage={page}
+      totalPages={3}
+      chatPanelOpen
+      messages={[
+        { id: 'question', role: 'user', content: 'この文の意味が分からないです。', focus },
+        {
+          id: 'reply',
+          role: 'assistant',
+          content: 'p.2 の図では、最後に使ったのがいちばん前なのは C です。',
+        },
+      ]}
+      passageNavigation={{ materialId: 'lru', count: 3, jump: (_, page) => setPage(page) }}
+      inputPrefix={
+        selected && <PassageChip page={3} text={text} onRemove={() => setSelected(false)} />
+      }
+    >
+      <div className="mx-auto flex h-full max-w-xl flex-col items-start justify-center gap-3 px-6">
+        {page === 3 ? (
+          <>
+            <p className="line-clamp-4" dir="auto">
+              {text}
+            </p>
+            <PassageAskButton text={text} onAsk={() => setSelected(true)} />
+          </>
+        ) : (
+          <p>満杯の所に D が届く。</p>
+        )}
+      </div>
+    </MaterialScreen>
+  )
+}
+
+/** 元の文を見ながら、同じ箇所について質問を続ける。 */
+export const Passage: Story = { render: () => <PassageStory /> }
+export const PassageDark: Story = { ...Passage, globals: { theme: 'dark' } }
+/** 長い引用も入力欄の幅に収める。 */
+export const LongPassage: Story = {
+  render: () => (
+    <PassageStory text={'最後に使った時刻がいちばん古い物を捨てて、空きを作ります。'.repeat(20)} />
+  ),
+}
+/** 右から読む文でもページ番号と本文を区別できる。 */
+export const PassageRtl: Story = {
+  globals: { locale: 'ar' },
+  render: () => <PassageStory text="نحذف العنصر الذي مرّ أطول وقت على آخر استخدام له." />,
 }

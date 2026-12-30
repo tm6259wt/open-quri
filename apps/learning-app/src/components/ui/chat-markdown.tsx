@@ -18,6 +18,7 @@ import type { ComponentProps, JSX, ReactElement } from 'react'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
+import { Button } from './button'
 import { CodeBlock } from './code-block'
 
 /** 読み込みに失敗してから読み込み直すまでの時間。回答が流れている間に、届いた文字ごとに読み込み直さない。 */
@@ -213,21 +214,73 @@ function DataImageRenderer(props: MarkdownElementProps<'img'>) {
   return src ? <img src={src} alt={alt} {...imgProps} /> : <span>{alt}</span>
 }
 
+type PageLinks = { count: number; jump: (page: number) => void }
+type MarkdownRoot = Parameters<ReturnType<typeof rehypeKatex>>[0]
+type MarkdownChild = NonNullable<ExtraProps['node']>['children'][number]
+
+// 数式も code の段階で除外する。KaTeX の出力には手を加えない。
+function pageLinks(count: number) {
+  return () => (root: MarkdownRoot) => {
+    function link(node: MarkdownChild): MarkdownChild[] {
+      if (node.type === 'element' && !['code', 'pre', 'a'].includes(node.tagName)) {
+        node.children = node.children.flatMap(link)
+      }
+      if (node.type !== 'text') return [node]
+      const parts: MarkdownChild[] = []
+      let from = 0
+      for (const match of node.value.matchAll(/\bp\.(\d+)\b/g)) {
+        const page = Number(match[1])
+        if (page < 1 || page > count) continue
+        parts.push(
+          { type: 'text', value: node.value.slice(from, match.index) },
+          {
+            type: 'element',
+            tagName: 'button',
+            properties: { value: page },
+            children: [{ type: 'text', value: match[0] }],
+          }
+        )
+        from = match.index + match[0].length
+      }
+      if (!from) return [node]
+      parts.push({ type: 'text', value: node.value.slice(from) })
+      return parts
+    }
+    for (const child of root.children) if (child.type === 'element') link(child)
+  }
+}
+
 /** チャットメッセージ用 Markdown レンダラー。dataImagesOnly なら外の画像を読み込まない。 */
 export function ChatMarkdown({
   children,
   dataImagesOnly = false,
+  pages,
 }: Readonly<{
   children: string
   dataImagesOnly?: boolean
+  pages?: PageLinks
 }>) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeKatex]}
+      rehypePlugins={pages ? [pageLinks(pages.count), rehypeKatex] : [rehypeKatex]}
       urlTransform={dataImagesOnly ? dataImagesOnlyUrlTransform : defaultUrlTransform}
       components={{
         ...(dataImagesOnly && { img: DataImageRenderer }),
+        ...(pages && {
+          button: ({ value, children }: ComponentProps<'button'>) => (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="tap-target-y"
+              dir="ltr"
+              onClick={() => pages.jump(Number(value))}
+            >
+              {children}
+            </Button>
+          ),
+        }),
         ...autoDirectionComponents,
         ...listDirectionComponents,
         blockquote: BlockquoteRenderer,

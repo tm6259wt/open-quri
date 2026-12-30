@@ -1,3 +1,4 @@
+import { PassageOverlay, type PassageProps } from './PassageOverlay'
 import {
   useRef,
   useState,
@@ -114,15 +115,16 @@ export type PdfViewerPreviewProps = PdfViewerCommonProps & {
 }
 
 /** 全ページの縦スクロール表示。canvas は可視ページと前後だけに描き、textLayer は全ページ残す（issue #1227） */
-export type PdfViewerFullProps = PdfViewerCommonProps & {
-  mode: 'full'
-  /** コンテナ幅に対する倍率（0.25〜4.0、デフォルト 1.0＝全幅1枚） */
-  zoom?: number
-  /** 復元先ページ（1-based）。mount 時の値だけを使い、2 未満・非整数は復元しない */
-  initialPage?: number
-  /** 表示後のページ移動を受け付ける（initialPage と違い範囲外を丸めない） */
-  ref?: Ref<PdfViewerHandle>
-}
+export type PdfViewerFullProps = PdfViewerCommonProps &
+  PassageProps & {
+    mode: 'full'
+    /** コンテナ幅に対する倍率（0.25〜4.0、デフォルト 1.0＝全幅1枚） */
+    zoom?: number
+    /** 復元先ページ（1-based）。mount 時の値だけを使い、2 未満・非整数は復元しない */
+    initialPage?: number
+    /** 表示後のページ移動を受け付ける（initialPage と違い範囲外を丸めない） */
+    ref?: Ref<PdfViewerHandle>
+  }
 
 export type PdfViewerHandle = {
   /** 指定ページ（1-based）の先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
@@ -285,6 +287,17 @@ export function PdfViewer(props: PdfViewerProps) {
   }, [mode, numPages])
 
   const pageWidth = containerSize ? Math.floor(containerSize.width * zoom) : undefined
+
+  // パネルが開くと前の全ページが縮み、同じ scrollTop では選んだ文が画面外へ出る。
+  const markedPage = props.mode === 'full' ? props.markedPassage?.pageNumber : undefined
+  const previousWidth = useRef(pageWidth)
+  useLayoutEffect(() => {
+    const resized = previousWidth.current !== undefined && previousWidth.current !== pageWidth
+    previousWidth.current = pageWidth
+    if (resized && markedPage && visiblePages.has(markedPage)) {
+      pageRefs.current.get(markedPage)?.scrollIntoView({ block: 'center', behavior: 'auto' })
+    }
+  }, [pageWidth, markedPage, visiblePages])
 
   // 先頭ページが一瞬見えるのを防ぐため描画前に復元し、IO が復元先を観測するまでは幅変更の着地も補正する（issue #1211）
   useLayoutEffect(() => {
@@ -571,7 +584,7 @@ export function PdfViewer(props: PdfViewerProps) {
                     data-page-number={pageNumber}
                     ref={registerPageRef(pageNumber)}
                     // PDF のページ地色は dark テーマでも白なので、範囲外のプレースホルダを白紙に見せる
-                    className="mx-auto mb-4 bg-white"
+                    className="relative mx-auto mb-4 bg-white"
                     style={{ width: pageWidth, height: wrapperHeight }}
                   >
                     {/* 範囲外は canvas と AnnotationLayer を外し、textLayer だけを残す */}
@@ -584,6 +597,13 @@ export function PdfViewer(props: PdfViewerProps) {
                 )
               })}
           </Document>
+        )}
+        {(props.renderPassageAction || props.markedPassage) && (
+          <PassageOverlay
+            root={ioRootRef}
+            renderPassageAction={props.renderPassageAction}
+            markedPassage={props.markedPassage}
+          />
         )}
       </div>
     </div>
