@@ -1,15 +1,11 @@
-import { useCallback, useState, useRef, type ReactNode } from 'react'
+import { useCallback, useId, useState, useRef, type ReactNode } from 'react'
 import { Download, History, PanelRightClose, Plus, Settings2 } from 'lucide-react'
+import { Switch } from '@quri/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quri/ui/tabs'
 import { ImmersiveLayout } from '@/components/layout/ImmersiveLayout'
 import { PageCount } from '@/components/material/page-count'
 import { ChatPanel, ChatPanelHeader } from '@/components/ui/chat'
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuCheckboxItem,
-} from '@/components/ui/dropdown-menu'
+import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   ChatConversation,
@@ -129,29 +125,11 @@ function MaterialChatHeaderActions({
   const t = useTranslation()
   const [historyOpen, setHistoryOpen] = useState(false)
   const historyEditingRef = useRef(false)
+  const switchId = useId()
 
   if (!hasChatHeaderActions({ allChats, onNewChat, questionSetting })) return null
   return (
     <span className="inline-flex items-center rounded-full border border-border glass px-1">
-      {questionSetting && (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            className="p-2 text-secondary-foreground transition-colors hover:text-foreground tap-target"
-            aria-label={t('material_chat_settings')}
-          >
-            <Settings2 className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuCheckboxItem
-              checked={questionSetting.enabled}
-              onCheckedChange={questionSetting.onChange}
-              onSelect={(event) => event.preventDefault()}
-            >
-              {t('material_example_enabled')}
-            </DropdownMenuCheckboxItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
       {allChats.length > 0 && (
         <Popover
           open={historyOpen}
@@ -190,6 +168,28 @@ function MaterialChatHeaderActions({
         >
           <Plus className="size-4" />
         </button>
+      )}
+      {questionSetting && (
+        <Popover>
+          <PopoverTrigger
+            className="p-2 text-secondary-foreground transition-colors hover:text-foreground tap-target"
+            aria-label={t('material_chat_settings')}
+          >
+            <Settings2 className="size-4" />
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            collisionPadding={8}
+            className="flex w-auto items-center gap-4"
+          >
+            <Label htmlFor={switchId}>{t('material_example_enabled')}</Label>
+            <Switch
+              id={switchId}
+              checked={questionSetting.enabled}
+              onCheckedChange={questionSetting.onChange}
+            />
+          </PopoverContent>
+        </Popover>
       )}
     </span>
   )

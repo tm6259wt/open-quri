@@ -8,7 +8,7 @@ import { ChatConversation } from '@/features/chat'
 import { stubMatchMedia } from '@/test/matchMedia'
 import { MaterialChatPanel, MaterialScreen } from './material-screen'
 
-it('メモタブのないチャットでもアラビア語の設定メニューを右から左に表示する', async () => {
+it('アラビア語の画面でも、メモタブのないチャットの設定から問いをオフにできる', async () => {
   const locale = useLocaleStore.getState().locale
   useLocaleStore.setState({ locale: 'ar' })
   try {
@@ -20,10 +20,7 @@ it('メモタブのないチャットでもアラビア語の設定メニュー�
       </LocaleProvider>
     )
     await user.click(screen.getByRole('button', { name: 'إعدادات الدردشة' }))
-    expect(screen.getByRole('menu')).toHaveAttribute('dir', 'rtl')
-    await user.click(
-      screen.getByRole('menuitemcheckbox', { name: 'اطرح سؤالًا بعد الشرح', checked: true })
-    )
+    await user.click(screen.getByRole('switch', { name: 'اطرح سؤالًا بعد الشرح', checked: true }))
     expect(onChange).toHaveBeenCalledWith(false)
   } finally {
     act(() => useLocaleStore.setState({ locale }))

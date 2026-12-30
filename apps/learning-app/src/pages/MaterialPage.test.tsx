@@ -1051,7 +1051,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     const settings = await screen.findByRole('button', { name: 'チャットの設定' })
     settings.focus()
     await user.keyboard('{Enter}')
-    const item = await screen.findByRole('menuitemcheckbox', {
+    const item = await screen.findByRole('switch', {
       name: '説明のあとに問いを出す',
       checked: true,
     })
@@ -1093,14 +1093,14 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     const writing = await screen.findByText('教材の例を使った問いを考えています…')
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'チャットの設定' }))
-    await user.click(screen.getByRole('menuitemcheckbox'))
+    await user.click(screen.getByRole('switch'))
     expect((request.mock.calls[0][0] as Request).signal.aborted).toBe(true)
     expect(writing).not.toBeInTheDocument()
     await act(async () => {
       resolve(Response.json({ text: '遅い問い' }))
       await pending
     })
-    await user.click(screen.getByRole('menuitemcheckbox'))
+    await user.click(screen.getByRole('switch'))
     await user.keyboard('{Escape}')
     expect(screen.queryByText('遅い問い')).toBeNull()
     expect(request).toHaveBeenCalledOnce()
