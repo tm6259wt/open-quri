@@ -115,6 +115,23 @@ describe('Chat API Handler', () => {
     10000
   )
 
+  it('問いを作っている間に次の質問が続いたら、本物のサーバーと同じように問いを残さない', async () => {
+    const focus = {
+      type: 'material_passage' as const,
+      material_id: 'lru',
+      page_number: 3,
+      text: 'キャッシュ',
+    }
+    await completeChat({ message: '教えて', thread_id: threadId, focus })
+    const id = (await getThread(threadId)).messages[1].id
+    const [response] = await Promise.all([
+      fetch('/v1/messages/' + id + '/passage-question', { method: 'POST' }),
+      completeChat({ message: 'トークンって何ですか？', thread_id: threadId, focus }),
+    ])
+    expect(response.status).toBe(204)
+    expect((await getThread(threadId)).messages[1].passage_question).toBeUndefined()
+  }, 10000)
+
   it('複合更新の検証に失敗したらどのフィールドも変更しない', async () => {
     await createThread()
 

@@ -226,6 +226,8 @@ function activePathMessages(thread: StoredThread): StoredMessage[] {
   ])
 }
 
+let chatRequestCount = 0
+
 function replyToChat(body: ChatRequestBody, previous?: StoredMessage) {
   if (previous?.passage_question && body.message.includes('トークン')) {
     return {
@@ -439,11 +441,13 @@ export const chatHandlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
-  http.post('/v1/messages/:message_id/passage-question', async ({ params, request }) => {
+  http.post('/v1/messages/:message_id/passage-question', async ({ params }) => {
     const located = findMessage(String(params.message_id))
     if (!located?.focus) return new HttpResponse(null, { status: 404 })
+    const asked = chatRequestCount
     await mswDelay(2000)
-    if (request.signal.aborted || located.focus.page_number === 1)
+    // 画面が依頼をやめても MSW には届かないので、待つ間に次の質問が来たかで見分ける
+    if (asked !== chatRequestCount || located.focus.page_number === 1)
       return new HttpResponse(null, { status: 204 })
     const question = {
       text: 'D を入れたあと、ほかの物を使わずに E が来ました。A と B のどちらを捨てますか？',
@@ -454,6 +458,7 @@ export const chatHandlers = [
 
   // チャットストリーミング
   http.post('/v1/chat', async ({ request }) => {
+    chatRequestCount += 1
     const body = (await request.json()) as ChatRequestBody
     // スレッド生成より前に弾く。生成してから親を探すと 404 になり契約の 400 とずれる
     if (body.thread_id == null && body.parent?.type === 'sequence') {

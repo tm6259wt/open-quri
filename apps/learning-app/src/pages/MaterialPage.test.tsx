@@ -1112,6 +1112,8 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
   })
 
   it('説明の問いをキーボードでスキップして開き直せて、同じ文では一度しか出ない', async () => {
+    // jsdom には scrollIntoView がない
+    Element.prototype.scrollIntoView = vi.fn()
     mockApiGet.mockImplementation(async (url: string) =>
       mockResponse(
         url === '/v1/materials/{material_id}'
