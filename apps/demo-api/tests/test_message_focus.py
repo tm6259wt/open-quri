@@ -137,11 +137,11 @@ async def test_2ページ前から次のページまでを存在する分だけ�
 ) -> None:
     response = await _ask(client, ids["slides.pdf"], page)
     assert response.status_code == 200
-    assert fake_engine.passage is not None
-    assert fake_engine.passage.material_title == "講座"
-    assert fake_engine.passage.picture is not None
-    assert fake_engine.passage.picture.height == 1280
-    assert [(p.page_number, p.text) for p in fake_engine.passage.pages] == expected
+    assert fake_engine.focus_view is not None
+    assert fake_engine.focus_view.material_title == "講座"
+    assert fake_engine.focus_view.picture is not None
+    assert fake_engine.focus_view.picture.height == 1280
+    assert [(p.page_number, p.text) for p in fake_engine.focus_view.pages] == expected
 
 
 @pytest.mark.parametrize(
@@ -228,9 +228,9 @@ async def test_画像を作れなくても文字で説明を返す(
     with patch("PIL.Image.Image.save", side_effect=OSError):
         response = await _ask(client, ids["slides.pdf"])
     assert "テスト応答です。" in response.text
-    assert fake_engine.passage is not None
-    assert fake_engine.passage.picture is None
-    assert fake_engine.passage.pages[2].text == "Third"
+    assert fake_engine.focus_view is not None
+    assert fake_engine.focus_view.picture is None
+    assert fake_engine.focus_view.pages[2].text == "Third"
     assert "画像" in caplog.text
 
 
@@ -247,7 +247,7 @@ def question_app(agent_settings, index_conn, fake_engine, writer) -> FastAPI:
         agent_settings,
         index_conn=index_conn,
         chat_engine=fake_engine,
-        passage_question_writer=writer,
+        focus_question_writer=writer,
     )
 
 
@@ -376,7 +376,7 @@ async def test_問いの有無を再起動後も覚えている(
         agent_settings,
         index_conn=index_conn,
         chat_engine=fake_engine,
-        passage_question_writer=writer,
+        focus_question_writer=writer,
     )
     async with _open(restarted) as client:
         again = await client.post(url)
@@ -450,3 +450,152 @@ async def test_問いを出さない判断だけを一行に記録する(
     assert row["tries"][0]["problems"] == ["no case"]
     assert row["tries"][0]["elapsed_s"] >= 0
     assert row["model"] and len(row["write_sha256"]) == len(row["check_sha256"]) == 64
+
+
+_BOX = {"left": 0.081, "top": 0.641, "width": 0.419, "height": 0.189}
+
+
+async def _circle(client, material_id, page=2, **changes):
+    focus = {
+        "type": "material_region",
+        "material_id": material_id,
+        "page_number": page,
+        "box": _BOX,
+    }
+    return await client.post(
+        "/v1/chat",
+        json={"message": "ここは？", "request_token": str(uuid4()), "focus": focus | changes},
+    )
+
+
+@pytest.mark.parametrize(
+    "changes", [{"box": _BOX | {"width": 1}}, {"box": _BOX | {"height": 0.4}}, {"text": "文"}]
+)
+async def test_ページをはみ出す範囲や文との同時指定は422(client, ids, changes):
+    assert (await _circle(client, ids["slides.pdf"], **changes)).status_code == 422
+
+
+def _region_pictures(tmp_path, box, draw, rotation=0):
+    """縦長（200×400）の 1 ページに描いた物から、AI に渡す 2 枚を作る"""
+    from io import BytesIO
+
+    from PIL import Image
+    from quri_chat_core.domain.value_objects.message_focus import PageBox
+
+    from src.infrastructure.pdf_file import render_pdf_region
+
+    path = tmp_path / "page.pdf"
+    pdf = Canvas(str(path), pagesize=(200, 400))
+    pdf.setPageRotation(rotation)
+    draw(pdf)
+    pdf.showPage()
+    pdf.save()
+    return [
+        Image.open(BytesIO(picture.data)).convert("RGB")
+        for picture in render_pdf_region(path, 1, PageBox(*box))
+    ]
+
+
+_ORANGE = (232, 89, 12)
+
+
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_縦長と回転ページで表示上の左上にある赤い四角を囲む(tmp_path, rotation):
+    def red_square(pdf):
+        pdf.setFillColorRGB(1, 0, 0)
+        pdf.rect(*((40, 20, 80, 40) if rotation else (20, 280, 40, 80)), fill=1, stroke=0)
+
+    page, enlarged = _region_pictures(tmp_path, (0.1, 0.1, 0.2, 0.2), red_square, rotation)
+    assert page.size == (640, 1280)
+    assert page.getpixel((63, 256)) == _ORANGE
+    assert page.getpixel((64, 256))[1] < 20
+    assert enlarged.getpixel((enlarged.width // 2, enlarged.height // 2)) == (255, 0, 0)
+
+
+def test_拡大した絵では囲んだ所だけがそのままの色で_枠の外は薄い(tmp_path):
+    def all_red(pdf):
+        pdf.setFillColorRGB(1, 0, 0)
+        pdf.rect(0, 0, 200, 400, fill=1, stroke=0)
+
+    _, enlarged = _region_pictures(tmp_path, (0.4, 0.4, 0.2, 0.2), all_red)
+    middle = enlarged.height // 2
+    row = [enlarged.getpixel((x, middle)) for x in range(enlarged.width)]
+    assert row[0] == row[-1] == (255, 153, 153)
+    assert row[enlarged.width // 2] == (255, 0, 0)
+    assert row.index(_ORANGE) < row.index((255, 0, 0))
+
+
+def test_ページ全体を囲んでも二枚とも四辺に枠が見える(tmp_path):
+    for picture in _region_pictures(tmp_path, (0, 0, 1, 1), lambda _pdf: None):
+        width, height = picture.size
+        x, y = width // 2, height // 2
+        for point in ((1, y), (width - 2, y), (x, 1), (x, height - 2)):
+            # 拡大した絵は、枠を描いた後の縮小で色がわずかに変わる
+            assert picture.getpixel(point) == pytest.approx(_ORANGE, abs=3)
+
+
+async def test_範囲の画像を作れないなら会話を作らず404(client, ids, agent_app):
+    with patch("PIL.Image.Image.save", side_effect=OSError):
+        response = await _circle(client, ids["slides.pdf"])
+    assert response.status_code == 404
+    _assert_nothing_saved(agent_app)
+
+
+async def test_囲んで聞いた会話を開き直して問いを作れる(
+    question_app, ids, agent_settings, index_conn, fake_engine, writer
+):
+    async with _open(question_app) as client:
+        thread = _thread_id(await _circle(client, ids["slides.pdf"]))
+    question_app.state.chat_conn.close()
+    restarted = create_app(
+        agent_settings,
+        index_conn=index_conn,
+        chat_engine=fake_engine,
+        focus_question_writer=writer,
+    )
+    async with _open(restarted) as client:
+        detail = (await client.get(f"/v1/threads/{thread}")).json()
+        assert detail["title"] == "p.2 ここは？"
+        question, answer = detail["messages"]
+        assert question["focus"] == {
+            "type": "material_region",
+            "material_id": ids["slides.pdf"],
+            "page_number": 2,
+            "box": _BOX,
+        }
+        assert "focus" not in answer
+        assert (
+            await client.post(f"/v1/messages/{answer['id']}/passage-question")
+        ).status_code == 200
+        view = writer.write.call_args.kwargs["view"]
+        assert view.picture.height == 1280
+        assert max(view.enlargement.width, view.enlargement.height) <= 1280
+
+
+@pytest.mark.parametrize("file,page", [("hidden.pdf", 1), ("note.md", 1), ("slides.pdf", 6)])
+async def test_公開PDFにない範囲は404(client, ids, file, page, agent_app):
+    assert (await _circle(client, ids[file], page)).status_code == 404
+    _assert_nothing_saved(agent_app)
+
+
+async def test_機能を切ると囲んだ質問を保存せず422(disabled_app, ids):
+    async with _open(disabled_app) as client:
+        assert (await _circle(client, ids["slides.pdf"])).status_code == 422
+    _assert_nothing_saved(disabled_app)
+
+
+async def test_範囲の表がないDBの会話を残して囲んだ質問を保存できる(
+    question_app, ids, agent_settings, index_conn, fake_engine
+):
+    async with _open(question_app) as client:
+        old = _thread_id(await _ask(client, ids["slides.pdf"]))
+    conn = question_app.state.chat_conn
+    conn.execute("DROP TABLE message_region_focus")
+    conn.close()
+    restarted = create_app(agent_settings, index_conn=index_conn, chat_engine=fake_engine)
+    async with _open(restarted) as client:
+        new = _thread_id(await _circle(client, ids["slides.pdf"]))
+        before = (await client.get(f"/v1/threads/{old}")).json()
+        after = (await client.get(f"/v1/threads/{new}")).json()
+        assert before["messages"][0]["focus"]["text"] == _PASSAGE["text"]
+        assert after["messages"][0]["focus"]["box"] == _BOX

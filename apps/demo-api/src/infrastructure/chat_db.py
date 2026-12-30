@@ -64,6 +64,16 @@ CREATE TABLE IF NOT EXISTS message_focus (
     page_number INTEGER NOT NULL,
     text TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS message_region_focus (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    material_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL,
+    box_left REAL NOT NULL,
+    box_top REAL NOT NULL,
+    width REAL NOT NULL,
+    height REAL NOT NULL
+);
 """
 
 _INCOMPATIBLE_SCHEMA_ERROR = (

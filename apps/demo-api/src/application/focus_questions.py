@@ -1,30 +1,30 @@
-"""選んだ文の説明ごとに、教材の例で考える問いを一つ決める。"""
+"""選んだ文や囲んだ所の説明ごとに、教材の例で考える問いを一つ決める。"""
 
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from quri_chat_core.application.passage_question_writer import PassageQuestionWriter
-from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+from quri_chat_core.application.focus_question_writer import FocusQuestionWriter
+from quri_chat_core.domain.value_objects.message_focus import MessageFocus
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 
-from src.application.passages import PassageReader
+from src.application.focus_reader import FocusReader
 
 
 class QuestionGenerationError(Exception):
     """モデルから問いの作成結果を得られなかった。"""
 
 
-class NotPassageExplanationError(Exception):
-    """選んだ文への説明ではない。"""
+class NotFocusExplanationError(Exception):
+    """選んだ文や囲んだ所への説明ではない。"""
 
 
 @dataclass(frozen=True)
 class Explanation:
     thread_id: ThreadId
-    passage: MaterialPassage
+    focus: MessageFocus
     question: str
     explanation: str
 
@@ -34,7 +34,7 @@ class Decision:
     text: str | None
 
 
-class PassageQuestionRepository(Protocol):
+class FocusQuestionRepository(Protocol):
     async def get_explanation(self, message_id: MessageId) -> Explanation | Decision: ...
 
     async def save_decision(self, message_id: MessageId, decision: Decision) -> None: ...
@@ -49,14 +49,14 @@ class _Pending:
     writing: bool = True
 
 
-class PassageQuestions:
+class FocusQuestions:
     """説明ごとに問いを一つ決めて覚えておく。決めた後は、モデルを呼ばずに同じ結果を返す。"""
 
     def __init__(
         self,
-        repo: PassageQuestionRepository,
-        reader: PassageReader,
-        writer: PassageQuestionWriter,
+        repo: FocusQuestionRepository,
+        reader: FocusReader,
+        writer: FocusQuestionWriter,
         record: Callable[[MessageId, Explanation, Decision], None] | None = None,
     ):
         self._record = record
@@ -72,8 +72,8 @@ class PassageQuestions:
 
         Raises:
             MessageNotFoundError: メッセージがない場合
-            NotPassageExplanationError: 選んだ文への説明ではない場合
-            PassageNotFoundError: 教材のページを読めない場合
+            NotFocusExplanationError: 選んだ文や囲んだ所への説明ではない場合
+            FocusNotFoundError: 教材のページを読めない場合
             QuestionGenerationError: モデルから結果を得られなかった場合
         """
         if message_id not in self._pending:
@@ -103,7 +103,7 @@ class PassageQuestions:
         source = await self._repo.get_explanation(message_id)
         if isinstance(source, Decision):
             return source.text
-        view = await self._reader.read(source.passage)
+        view = await self._reader.read(source.focus)
         try:
             text = await self._writer.write(
                 view=view, question=source.question, explanation=source.explanation

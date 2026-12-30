@@ -7,8 +7,8 @@ import httpx
 from openai import AsyncOpenAI
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from quri_chat_core.domain.value_objects.focus_view import PagePicture, PageText, PassageView
 from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
-from quri_chat_core.domain.value_objects.passage_view import PagePicture, PageText, PassageView
 from quri_chat_core.infrastructure.pydantic_ai_engine import PydanticAIChatEngine
 
 from src.config import AgentSettings
@@ -91,7 +91,7 @@ async def test_oMLXには文を選んだときだけ低い推論レベルとペ�
             PagePicture(b"png", "image/png", 1280, 720),
         )
         for passage in (view, None):
-            async for _ in engine.stream_response("質問", (), passage=passage):
+            async for _ in engine.stream_response("質問", (), focus_view=passage):
                 pass
     assert bodies[0]["reasoning_effort"] == "low"
     image = bodies[0]["messages"][-1]["content"][1]

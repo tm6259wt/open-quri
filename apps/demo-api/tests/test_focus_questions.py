@@ -3,12 +3,12 @@
 import asyncio
 from uuid import uuid4
 
-from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+from quri_chat_core.domain.value_objects.focus_view import PageText, PassageView
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage, MessageFocus
 from quri_chat_core.domain.value_objects.message_id import MessageId
-from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 
-from src.application.passage_questions import Decision, Explanation, PassageQuestions
+from src.application.focus_questions import Decision, Explanation, FocusQuestions
 
 _PASSAGE = MaterialPassage(uuid4(), 1, "選んだ文")
 
@@ -32,8 +32,9 @@ class _Repository:
 
 
 class _Reader:
-    async def read(self, passage: MaterialPassage) -> PassageView:
-        return PassageView(passage, "教材", (PageText(1, "本文"),))
+    async def read(self, focus: MessageFocus) -> PassageView:
+        assert isinstance(focus, MaterialPassage)
+        return PassageView(focus, "教材", (PageText(1, "本文"),))
 
 
 class _Writer:
@@ -47,7 +48,7 @@ class _Writer:
 
 async def test_決めた後に全員が離れても保存と記録を終え_次の人は同じ物を待つ() -> None:
     repo, writer, recorded = _Repository(), _Writer(), []
-    questions = PassageQuestions(repo, _Reader(), writer, lambda *args: recorded.append(args))
+    questions = FocusQuestions(repo, _Reader(), writer, lambda *args: recorded.append(args))
     message_id = MessageId(uuid4())
 
     async with asyncio.timeout(5):
@@ -82,7 +83,7 @@ async def test_作成を止めている間に来た要求は_止まる作成を�
         return None
 
     writer.write = write_slowly_to_stop  # type: ignore[method-assign]
-    questions = PassageQuestions(repo, _Reader(), writer)
+    questions = FocusQuestions(repo, _Reader(), writer)
     message_id = MessageId(uuid4())
 
     async with asyncio.timeout(5):

@@ -12,9 +12,9 @@ from quri_chat_core.domain.value_objects.message_feedback_type import (
 )
 from quri_chat_core.domain.value_objects.message_id import MessageId
 
-from src.application.passage_questions import NotPassageExplanationError, QuestionGenerationError
-from src.application.passages import PassageNotFoundError
-from src.presentation.rest.dependencies import SINGLE_USER, PassageQuestionsDep, ThreadRepoDep
+from src.application.focus_questions import NotFocusExplanationError, QuestionGenerationError
+from src.application.focus_reader import FocusNotFoundError
+from src.presentation.rest.dependencies import SINGLE_USER, FocusQuestionsDep, ThreadRepoDep
 
 router = APIRouter(prefix="/v1/messages", tags=["chat"])
 
@@ -75,9 +75,9 @@ async def _disconnected(request: Request) -> None:
 
 @router.post("/{message_id}/passage-question", response_model=PassageQuestion)
 async def create_passage_question(
-    message_id: UUID, request: Request, questions: PassageQuestionsDep
+    message_id: UUID, request: Request, questions: FocusQuestionsDep
 ) -> PassageQuestion | Response:
-    """選んだ文の説明に、教材の例で考える問いを付ける。"""
+    """選んだ文や囲んだ所の説明に、教材の例で考える問いを付ける。"""
     if questions is None:
         raise HTTPException(404)
     result = asyncio.create_task(questions.get_or_write(MessageId(message_id)))
@@ -87,9 +87,9 @@ async def create_passage_question(
         if not result.done():
             return Response(status_code=499)
         text = result.result()
-    except (MessageNotFoundError, PassageNotFoundError) as exc:
+    except (MessageNotFoundError, FocusNotFoundError) as exc:
         raise HTTPException(404) from exc
-    except NotPassageExplanationError as exc:
+    except NotFocusExplanationError as exc:
         raise HTTPException(409) from exc
     except QuestionGenerationError as exc:
         raise HTTPException(502) from exc

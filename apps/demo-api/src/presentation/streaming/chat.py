@@ -14,6 +14,9 @@ from py_models import (
     Scope1,
     Scope2,
 )
+from py_models import (
+    MaterialRegion as ContractRegion,
+)
 from py_models import RootParent as ContractRootParent
 from py_models import SequenceParent as ContractSequenceParent
 from quri_chat_core.application.chat_stream_event import ChatEvent
@@ -25,7 +28,11 @@ from quri_chat_core.domain.value_objects.context_reference import (
     MaterialReference,
     ProbingResultReference,
 )
-from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+from quri_chat_core.domain.value_objects.message_focus import (
+    MaterialPassage,
+    MaterialRegion,
+    PageBox,
+)
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.parent_ref import (
     ParentRef,
@@ -40,11 +47,11 @@ from quri_chat_presentation_adapters.sse_chat_serializer import serialize_chat_s
 from starlette.responses import StreamingResponse
 
 from src.application.chat import ChatInput
-from src.application.passages import PassageNotFoundError
+from src.application.focus_reader import FocusNotFoundError
 from src.presentation.rest.dependencies import (
     SINGLE_USER,
     ChatUseCaseDep,
-    PassageReaderDep,
+    FocusReaderDep,
     ThreadRepoDep,
 )
 
@@ -82,7 +89,7 @@ async def stream_chat(
     request: ChatRequest,
     use_case: ChatUseCaseDep,
     thread_repo: ThreadRepoDep,
-    passage_reader: PassageReaderDep,
+    focus_reader: FocusReaderDep,
 ) -> StreamingResponse:
     """チャットストリーミングを実行する（SSE）"""
     domain_scope = _contract_scope_to_domain(request.scope.root if request.scope else None)
@@ -141,21 +148,29 @@ async def stream_chat(
     except ScopeResolutionError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
 
-    passage = None
+    focus_view = None
     if request.focus is not None:
-        if passage_reader is None:
+        if focus_reader is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Passage help is disabled.",
             )
         focus = request.focus.root
-        try:
-            passage = await passage_reader.read(
-                MaterialPassage(focus.material_id, focus.page_number, focus.text)
+        if isinstance(focus, ContractRegion):
+            try:
+                box = PageBox(**focus.box.model_dump())
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="Region outside page.") from exc
+            selection: MaterialRegion | MaterialPassage = MaterialRegion(
+                focus.material_id, focus.page_number, box
             )
-        except PassageNotFoundError as exc:
+        else:
+            selection = MaterialPassage(focus.material_id, focus.page_number, focus.text)
+        try:
+            focus_view = await focus_reader.read(selection)
+        except FocusNotFoundError as exc:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Passage not found."
+                status_code=status.HTTP_404_NOT_FOUND, detail="Page not found."
             ) from exc
 
     input_data = ChatInput(
@@ -164,7 +179,7 @@ async def stream_chat(
         message=request.message,
         resolved_scope=resolved_scope,
         references=domain_references,
-        passage=passage,
+        focus_view=focus_view,
         parent=domain_parent,
     )
 

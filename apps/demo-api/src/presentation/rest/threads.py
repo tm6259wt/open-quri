@@ -1,5 +1,6 @@
 """スレッド API ルート"""
 
+from dataclasses import asdict
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -9,7 +10,6 @@ from py_models import (
     ContextReference,
     ContextReference1,
     ContextReference2,
-    MaterialPassage,
     MessageFeedbackType,
     MessageFocus,
     MessageRole,
@@ -37,6 +37,7 @@ from quri_chat_core.domain.value_objects.context_reference import MaterialRefere
 from quri_chat_core.domain.value_objects.message_feedback_type import (
     MessageFeedbackType as DomainMessageFeedbackType,
 )
+from quri_chat_core.domain.value_objects.message_focus import MaterialRegion
 from quri_chat_core.domain.value_objects.message_focus import MessageFocus as DomainMessageFocus
 from quri_chat_core.domain.value_objects.message_role import MessageRole as DomainMessageRole
 from quri_chat_core.domain.value_objects.scope import CourseScope, LectureScope
@@ -85,16 +86,8 @@ def _focus_to_contract(focus: DomainMessageFocus | None) -> dict[str, MessageFoc
     """ChatMessage に渡す focus。付いていなければ空にして、応答の項目ごと省かせる"""
     if focus is None:
         return {}
-    return {
-        "focus": MessageFocus(
-            root=MaterialPassage(
-                type="material_passage",
-                material_id=focus.material_id,
-                page_number=focus.page_number,
-                text=focus.text,
-            )
-        )
-    }
+    kind = "material_region" if isinstance(focus, MaterialRegion) else "material_passage"
+    return {"focus": MessageFocus.model_validate({"type": kind, **asdict(focus)})}
 
 
 def _domain_feedback_to_contract(
