@@ -87,6 +87,8 @@ interface StoredThread {
   current_leaf_sequence_id: string | null
   scope: { type: string; course_slug?: string; lecture_slug?: string; label?: string } | null
   instructor_questions: StoredInstructorQuestion[]
+  /** 受け取った質問の数。返事を配信し終えていない質問も数える */
+  question_count: number
 }
 
 const threads: Map<string, StoredThread> = new Map()
@@ -225,8 +227,6 @@ function activePathMessages(thread: StoredThread): StoredMessage[] {
     withSiblingMetadata(thread, sequence.assistant_message),
   ])
 }
-
-let chatRequestCount = 0
 
 function replyToChat(body: ChatRequestBody, previous?: StoredMessage) {
   if (previous?.passage_question && body.message.includes('トークン')) {
@@ -444,10 +444,10 @@ export const chatHandlers = [
   http.post('/v1/messages/:message_id/passage-question', async ({ params }) => {
     const located = findMessage(String(params.message_id))
     if (!located?.focus) return new HttpResponse(null, { status: 404 })
-    const asked = chatRequestCount
+    const asked = located.thread.question_count
     await mswDelay(2000)
     // 画面が依頼をやめても MSW には届かないので、待つ間に次の質問が来たかで見分ける
-    if (asked !== chatRequestCount || located.focus.page_number === 1)
+    if (asked !== located.thread.question_count || located.focus.page_number === 1)
       return new HttpResponse(null, { status: 204 })
     const question = {
       text: 'D を入れたあと、ほかの物を使わずに E が来ました。A と B のどちらを捨てますか？',
@@ -458,7 +458,6 @@ export const chatHandlers = [
 
   // チャットストリーミング
   http.post('/v1/chat', async ({ request }) => {
-    chatRequestCount += 1
     const body = (await request.json()) as ChatRequestBody
     // スレッド生成より前に弾く。生成してから親を探すと 404 になり契約の 400 とずれる
     if (body.thread_id == null && body.parent?.type === 'sequence') {
@@ -484,9 +483,11 @@ export const chatHandlers = [
         current_leaf_sequence_id: null,
         scope: body.scope ?? null,
         instructor_questions: [],
+        question_count: 0,
       }
       threads.set(threadId, thread)
     }
+    thread.question_count += 1
 
     const sequenceId = crypto.randomUUID()
     if (body.parent?.type === 'sequence' && !findSequence(thread, body.parent.sequence_id)) {
@@ -703,12 +704,12 @@ export const chatHandlers = [
 
 function findMessage(
   messageId: string
-): { message: StoredMessage; focus?: StoredMessage['focus'] } | null {
+): { thread: StoredThread; message: StoredMessage; focus?: StoredMessage['focus'] } | null {
   for (const thread of threads.values()) {
     for (const sequence of thread.sequences) {
-      if (sequence.user_message.id === messageId) return { message: sequence.user_message }
+      if (sequence.user_message.id === messageId) return { thread, message: sequence.user_message }
       if (sequence.assistant_message.id === messageId)
-        return { message: sequence.assistant_message, focus: sequence.user_message.focus }
+        return { thread, message: sequence.assistant_message, focus: sequence.user_message.focus }
     }
   }
   return null
