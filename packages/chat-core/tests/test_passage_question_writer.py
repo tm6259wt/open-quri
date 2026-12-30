@@ -1,0 +1,110 @@
+"""教材の例で考える問いを出す前の確認。"""
+
+from uuid import uuid4
+
+import pytest
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
+
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+from quri_chat_core.infrastructure.passage_question_writer import (
+    PydanticAIPassageQuestionWriter,
+    question_problems,
+)
+
+_VIEW = PassageView(MaterialPassage(uuid4(), 1, "選んだ文"), "教材", (PageText(1, "値は12と0.5"),))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "何が変わるか考えます。結果は同じですか？",
+        "図の右側で何が変わりますか？",
+        "左の図で何が変わりますか？",
+        "ページの上部で何が変わりますか？",
+        "下の表で何が変わりますか？",
+        "上の例では何が変わりますか？",
+        "What changes on the left?",
+        "How does the top chart change?",
+        "What changes on the bottom right?",
+        "2を使うと何が変わりますか？",
+        "0.55ならどうなりますか？",
+        "Does this change anything?",
+        "何が変わりますか？なぜですか？",
+    ],
+)
+def test_閉じた問いや位置や文字にない数を戻す(text):
+    assert question_problems(text, _VIEW)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "12を0.5にすると、どうなりますか？",
+        "上昇すると何が変わりますか？",
+        "What would happen?",
+        "What changes at 0.5?",
+        "What is the right answer?",
+    ],
+)
+def test_本文にある数を使う開いた問いは通す(text):
+    assert not question_problems(text, _VIEW)
+
+
+@pytest.mark.parametrize("first", ["同じですか？", "どう変わりますか？"])
+async def test_指摘と前の案を渡して作り直す(first):
+    calls = []
+    replies = [("Question", {"question": first, "main_point": "要点", "answer": "下書き"})]
+    if first.startswith("どう"):
+        replies.append(("Problems", {"problems": ["wrong premise"]}))
+    replies.extend(
+        [
+            (
+                "Question",
+                {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"},
+            ),
+            ("Fine", {}),
+        ]
+    )
+    records = []
+    writer = PydanticAIPassageQuestionWriter(_model(replies, calls), trace_sink=records.append)
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
+    assert not replies
+    assert first in calls[-2]
+    assert ("wrong premise" if first.startswith("どう") else "yes/no") in calls[-2]
+    assert all("下書き" not in call for call in calls)
+    assert "下書き" not in str(records)
+    assert [item.text for item in records[0].tries] == [first, "何が起きますか？"]
+
+
+def _model(replies, calls):
+    def respond(messages, info):
+        assert info.model_settings["max_tokens"] > 0
+        assert "質問" in str(messages[0]) and "説明" in str(messages[1])
+        calls.append(messages[-1].parts[0].content)
+        kind, args = replies.pop(0)
+        tool = next(tool for tool in info.output_tools if tool.name.endswith(kind))
+        return ModelResponse(parts=[ToolCallPart(tool.name, args)])
+
+    return FunctionModel(respond)
+
+
+async def test_二回作り直しても指摘が残れば出さない():
+    calls = []
+    replies = [
+        ("Question", {"question": "何が違いますか？", "main_point": "要点", "answer": "下書き"}),
+        ("Problems", {"problems": ["not answerable"]}),
+    ] * 3
+    writer = PydanticAIPassageQuestionWriter(_model(replies, calls))
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") is None
+    assert not replies
+
+
+async def test_空白だけの出力を問いなしの判断にしない():
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    replies = [("Question", {"question": "   ", "main_point": "要点", "answer": "下書き"})] * 3
+    writer = PydanticAIPassageQuestionWriter(_model(replies, []))
+    with pytest.raises(UnexpectedModelBehavior):
+        await writer.write(view=_VIEW, question="質問", explanation="説明")

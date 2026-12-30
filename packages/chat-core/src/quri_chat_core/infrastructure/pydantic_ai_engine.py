@@ -681,5 +681,8 @@ class PydanticAIChatEngine:
                     content = f"{_selection(msg.focus)}\n\n[Student]\n{content}"
                 pydantic_history.append(ModelRequest(parts=[UserPromptPart(content=content)]))
             elif msg.role == MessageRole.ASSISTANT:
-                pydantic_history.append(ModelResponse(parts=[TextPart(content=msg.content)]))
+                content = msg.content
+                if msg.passage_question:
+                    content += f"\n\n{msg.passage_question}"
+                pydantic_history.append(ModelResponse(parts=[TextPart(content=content)]))
         return pydantic_history

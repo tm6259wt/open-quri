@@ -23,7 +23,14 @@ _EXPLANATION_LONG_SIDE = 1280
 class PdfPassageReader:
     """索引にある公開の PDF を、教材の置き場所から読む（PassageReader）"""
 
-    def __init__(self, conn: sqlite3.Connection, materials_dir: Path):
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        materials_dir: Path,
+        *,
+        long_side: int = _EXPLANATION_LONG_SIDE,
+    ):
+        self._long_side = long_side
         self._conn = conn
         self._materials_dir = materials_dir.resolve()
 
@@ -51,14 +58,14 @@ class PdfPassageReader:
         if first + len(texts) <= passage.page_number:
             raise PassageNotFoundError
         pages = tuple(PageText(number, text) for number, text in enumerate(texts, first))
-        picture = _picture(path, passage.page_number)
+        picture = _picture(path, passage.page_number, self._long_side)
         return PassageView(passage, row["title"], pages, picture)
 
 
-def _picture(path: Path, page_number: int) -> PagePicture | None:
+def _picture(path: Path, page_number: int, long_side: int) -> PagePicture | None:
     """図が見えなくても文字だけで説明できるので、画像を作れないときは質問を断らない"""
     try:
-        return render_pdf_page(path, page_number, long_side=_EXPLANATION_LONG_SIDE)
+        return render_pdf_page(path, page_number, long_side=long_side)
     except Exception:
         logger.warning(
             "ページの画像を作れないため、文字だけを渡します: %s p.%d",

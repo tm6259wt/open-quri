@@ -13,6 +13,7 @@ from py_models import (
     MessageFeedbackType,
     MessageFocus,
     MessageRole,
+    PassageQuestion,
     Scope,
     Scope1,
     Scope2,
@@ -124,7 +125,7 @@ async def list_threads(
     )
 
 
-# 付いていない focus は、null ではなく項目ごと省く。ほかの項目は、既定値のままでも明示して残す
+# 付いていない focus と passage_question は、null ではなく項目ごと省く。ほかの項目は、既定値のままでも明示して残す
 @router.get("/{thread_id}", response_model_exclude_unset=True)
 async def get_thread(thread_id: UUID, repo: ThreadRepoDep) -> ThreadDetail:
     """スレッド詳細を取得する"""
@@ -190,6 +191,11 @@ async def get_thread(thread_id: UUID, repo: ThreadRepoDep) -> ThreadDetail:
                         for c in message.citations
                     ],
                     references=[_domain_reference_to_contract(r) for r in message.references],
+                    **(
+                        {"passage_question": PassageQuestion(text=message.passage_question)}
+                        if message.passage_question
+                        else {}
+                    ),
                     **_focus_to_contract(message.focus),
                     trace_steps=msg_trace_steps,
                     sent_at=message.sent_at,

@@ -540,6 +540,10 @@ class MessageRole(StrEnum):
     assistant = "assistant"
 
 
+class PassageQuestion(BaseModel):
+    text: Annotated[str, Field(description="教材の例で考える問いの本文")]
+
+
 class CitationDocumentType(StrEnum):
     file = "file"
     link = "link"
@@ -1245,6 +1249,12 @@ class ChatMessage(BaseModel):
             description="アシスタントメッセージに添付された引用元リスト（userメッセージでは空）",
         ),
     ]
+    passage_question: Annotated[
+        PassageQuestion | None,
+        Field(
+            description="選んだ文の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。"
+        ),
+    ] = None
     focus: Annotated[
         MessageFocus | None,
         Field(

@@ -14,15 +14,19 @@ import json
 import logging
 import unicodedata
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TextIO
 
+from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.infrastructure.agent_run_state import RejectionReason
+from quri_chat_core.infrastructure.passage_question_writer import QuestionTrace
 from quri_chat_core.infrastructure.trace_record import TraceRecord
+
+from src.application.passage_questions import Decision, Explanation
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +237,36 @@ class TraceLog:
             "pending_trace_records", default=None
         )
 
+        self._question: ContextVar[QuestionTrace | None] = ContextVar(
+            "question_trace", default=None
+        )
+
+    def receive_question(self, trace: QuestionTrace) -> None:
+        self._question.set(trace)
+
+    def complete_question(
+        self, message_id: MessageId, source: Explanation, decision: Decision
+    ) -> None:
+        trace = self._question.get()
+        if trace is None:
+            return
+        self._question.set(None)
+        try:
+            self._append(
+                {
+                    "kind": "passage_question",
+                    "ts": _local_time(datetime.now(UTC)),
+                    "thread_id": str(source.thread_id.value),
+                    "message_id": str(message_id.value),
+                    "page": source.passage.page_number,
+                    "passage": source.passage.text,
+                    "decision": decision.text,
+                    **asdict(trace),
+                }
+            )
+        except OSError:
+            logger.exception("問いのトレースを書き出せませんでした: %s", self._trace_file)
+
     def begin(self) -> None:
         """この質問の記録を受け取る準備をする"""
         self._pending.set([])
@@ -262,10 +296,13 @@ class TraceLog:
         line = format_trace_json(
             record, thread_id=thread_id, sequence_id=sequence_id, index=self._index
         )
-        self._trace_file.parent.mkdir(parents=True, exist_ok=True)
-        with self._trace_file.open("a", encoding="utf-8") as file:
-            file.write(json.dumps(line, ensure_ascii=False) + "\n")
+        self._append(line)
         prompt_file = self._prompts_dir / f"{record.system_prompt_sha256}.txt"
         if not prompt_file.exists():
             self._prompts_dir.mkdir(parents=True, exist_ok=True)
             prompt_file.write_text(record.system_prompt, encoding="utf-8")
+
+    def _append(self, line: dict[str, Any]) -> None:
+        self._trace_file.parent.mkdir(parents=True, exist_ok=True)
+        with self._trace_file.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(line, ensure_ascii=False) + "\n")

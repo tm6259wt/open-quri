@@ -26,7 +26,9 @@ export const markRecords = () => ({
 export function recordsSince(mark) {
   return {
     request: readRecords(chatRequestsLog).slice(mark.requests).at(-1),
-    trace: readRecords(tracesLog).slice(mark.traces).at(-1),
+    trace: readRecords(tracesLog)
+      .slice(mark.traces)
+      .findLast((record) => record.kind !== 'passage_question'),
     log: read(appLog).slice(mark.log),
   }
 }

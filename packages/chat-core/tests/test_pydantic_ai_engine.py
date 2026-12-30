@@ -1747,3 +1747,24 @@ async def test_サーバーエラーや回答途中のエラーでは再送し�
         async for _ in engine.stream_response("質問", (), passage=_pictured_view()):
             pass
     assert calls == 1
+
+
+async def test_教材の問いがある説明だけ末尾に問いを添えて渡す() -> None:
+    answers = []
+
+    async def respond(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator[str]:
+        answers.extend(p.content for m in messages for p in m.parts if isinstance(p, TextPart))
+        yield "続き"
+
+    engine = PydanticAIChatEngine(model=FunctionModel(stream_function=respond))
+    for text in (None, "何が変わりますか？"):
+        answer = Message(
+            MessageId(uuid4()),
+            MessageRole.ASSISTANT,
+            "説明",
+            datetime.now(UTC),
+            passage_question=text,
+        )
+        async for _ in engine.stream_response("返信", (answer,)):
+            pass
+    assert answers == ["説明", "説明\n\n何が変わりますか？"]

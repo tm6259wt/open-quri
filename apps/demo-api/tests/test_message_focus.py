@@ -1,9 +1,10 @@
 """教材の文を選んで聞く質問の、受け付け、保存、AI に渡すページ。"""
 
+import asyncio
 import json
 import sqlite3
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -231,3 +232,221 @@ async def test_画像を作れなくても文字で説明を返す(
     assert fake_engine.passage.picture is None
     assert fake_engine.passage.pages[2].text == "Third"
     assert "画像" in caplog.text
+
+
+@pytest.fixture
+def writer() -> AsyncMock:
+    stub = AsyncMock()
+    stub.write.return_value = "何が変わりますか？"
+    return stub
+
+
+@pytest.fixture
+def question_app(agent_settings, index_conn, fake_engine, writer) -> FastAPI:
+    return create_app(
+        agent_settings,
+        index_conn=index_conn,
+        chat_engine=fake_engine,
+        passage_question_writer=writer,
+    )
+
+
+@pytest.fixture
+async def explanation(question_app, ids) -> tuple[str, str]:
+    async with _open(question_app) as client:
+        thread = _thread_id(await _ask(client, ids["slides.pdf"]))
+        answer = (await client.get(f"/v1/threads/{thread}")).json()["messages"][1]
+        return thread, f"/v1/messages/{answer['id']}/passage-question"
+
+
+async def test_説明だけに教材の例で考える問いを残す(question_app, explanation, writer) -> None:
+    thread, url = explanation
+    async with _open(question_app) as client:
+        path = f"/v1/threads/{thread}"
+        question, answer = (await client.get(path)).json()["messages"]
+        assert "passage_question" not in answer
+        assert (await client.post(url)).json() == {"text": "何が変わりますか？"}
+        assert (await client.get(path)).json()["messages"] == [
+            question,
+            answer | {"passage_question": {"text": "何が変わりますか？"}},
+        ]
+        args = writer.write.call_args.kwargs
+        assert args["view"].picture.height == 2880
+        assert args["question"] == "質問"
+        assert args["explanation"] == answer["content"]
+
+
+async def test_モデルが失敗したら502で次に作り直す(question_app, explanation, writer):
+    writer.write.side_effect = [TimeoutError(), "何が違いますか？"]
+    async with _open(question_app) as client:
+        _, url = explanation
+        assert (await client.post(url)).status_code == 502
+        assert (await client.post(url)).json() == {"text": "何が違いますか？"}
+
+
+async def _post_until_disconnect(app, url, waiting, disconnected):
+    async def receive():
+        waiting.set()
+        await disconnected.wait()
+        return {"type": "http.disconnect"}
+
+    await app(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": url,
+            "headers": [(b"host", b"testserver")],
+            "query_string": b"",
+        },
+        receive,
+        AsyncMock(),
+    )
+
+
+@pytest.mark.parametrize("remaining", [False, True])
+async def test_最後の一人が切断したときだけ作成を止める(
+    question_app, explanation, writer, remaining
+):
+    started, release, stopped = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def write(**_kwargs):
+        started.set()
+        try:
+            await release.wait()
+            return "何が違いますか？"
+        finally:
+            stopped.set()
+
+    writer.write.side_effect = write
+    _, url = explanation
+    waiting, disconnected = asyncio.Event(), asyncio.Event()
+    async with asyncio.timeout(5), _open(question_app) as client:
+        first = asyncio.create_task(
+            _post_until_disconnect(question_app, url, waiting, disconnected)
+        )
+        try:
+            await started.wait()
+            await waiting.wait()
+            if remaining:
+                second = asyncio.create_task(client.post(url))
+            response = await client.post(
+                "/v1/chat", json={"request_token": str(uuid4()), "message": "別の会話"}
+            )
+            assert response.status_code == 200
+            disconnected.set()
+            await first
+            if remaining:
+                assert not stopped.is_set()
+                release.set()
+                assert (await second).json() == {"text": "何が違いますか？"}
+                writer.write.assert_awaited_once()
+            else:
+                await stopped.wait()
+                release.set()
+                assert (await client.post(url)).status_code == 200
+                assert writer.write.await_count == 2
+        finally:
+            release.set()
+            await asyncio.gather(first, return_exceptions=True)
+
+
+@pytest.mark.parametrize("text", [None, "何が起きますか？"])
+async def test_問いの有無を再起動後も覚えている(
+    text,
+    question_app,
+    explanation,
+    writer,
+    agent_settings,
+    index_conn,
+    fake_engine,
+):
+    thread, url = explanation
+    writer.write.return_value = text
+    async with _open(question_app) as client:
+        first = await client.post(url)
+        assert first.status_code == (200 if text else 204)
+        if not text:
+            assert first.content == b""
+            assert (
+                "passage_question"
+                not in (await client.get(f"/v1/threads/{thread}")).json()["messages"][1]
+            )
+    question_app.state.chat_conn.close()
+    restarted = create_app(
+        agent_settings,
+        index_conn=index_conn,
+        chat_engine=fake_engine,
+        passage_question_writer=writer,
+    )
+    async with _open(restarted) as client:
+        again = await client.post(url)
+        assert (again.status_code, again.content) == (first.status_code, first.content)
+        writer.write.assert_awaited_once()
+
+
+async def test_質問を編集した枝には元の問いが出ない(
+    question_app, explanation, disabled_app, writer
+):
+    thread, url = explanation
+    path = f"/v1/threads/{thread}"
+    async with _open(question_app) as client, _open(disabled_app) as disabled:
+        assert (await client.post(url)).status_code == 200
+        assert (await disabled.post(url)).status_code == 404
+        assert (await disabled.get(path)).json()["messages"][1]["passage_question"]
+        assert (await client.post(f"/v1/messages/{uuid4()}/passage-question")).status_code == 404
+        await client.post(
+            "/v1/chat",
+            json={
+                "thread_id": thread,
+                "message": "編集後",
+                "request_token": str(uuid4()),
+                "parent": {"type": "root"},
+            },
+        )
+        messages = (await client.get(path)).json()["messages"]
+        assert messages[0]["content"] == "編集後"
+        for message in messages:
+            assert "passage_question" not in message
+            assert (
+                await client.post(f"/v1/messages/{message['id']}/passage-question")
+            ).status_code == 409
+        writer.write.assert_awaited_once()
+
+
+async def test_問いを出さない判断だけを一行に記録する(
+    agent_settings, index_conn, fake_engine, ids, tmp_path
+):
+    from unittest.mock import Mock
+
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    def decline(_messages, info):
+        tool = next(t.name for t in info.output_tools if t.name.endswith("NoQuestion"))
+        return ModelResponse(parts=[ToolCallPart(tool, {"reason": "no case"})])
+
+    trace = tmp_path / "trace.jsonl"
+    provider = Mock()
+    provider.create_chat_model.return_value = FunctionModel(decline)
+    app = create_app(
+        agent_settings.model_copy(update={"quri_trace": True, "quri_trace_file": str(trace)}),
+        index_conn=index_conn,
+        chat_engine=fake_engine,
+        llm_provider=provider,
+    )
+    async with _open(app) as client:
+        thread = _thread_id(await _ask(client, ids["slides.pdf"]))
+        answer = (await client.get(f"/v1/threads/{thread}")).json()["messages"][1]
+        for _ in range(2):
+            assert (
+                await client.post(f"/v1/messages/{answer['id']}/passage-question")
+            ).status_code == 204
+    row = json.loads(trace.read_text())
+    assert row["kind"] == "passage_question"
+    assert row["thread_id"] == thread
+    assert row["message_id"] == answer["id"]
+    assert row["page"] == 3 and row["passage"] == _PASSAGE["text"]
+    assert row["decision"] is None
+    assert row["tries"][0]["problems"] == ["no case"]
+    assert row["tries"][0]["elapsed_s"] >= 0
+    assert row["model"] and len(row["write_sha256"]) == len(row["check_sha256"]) == 64

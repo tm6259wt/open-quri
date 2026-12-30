@@ -574,6 +574,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/messages/{message_id}/passage-question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 選んだ文の説明に、教材の例で考える問いを付ける
+         * @description demo-api のみ。クラウド版にはこの API はない。
+         *     説明のメッセージ ID を指定する。同じ説明には保存済みの結果を返す。
+         */
+        post: operations["createPassageQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/messages/{message_id}/feedback": {
         parameters: {
             query?: never;
@@ -1258,6 +1279,10 @@ export interface components {
             /** @description 次ページ取得用 cursor。最終ページでは null。 */
             next_cursor: string | null;
         };
+        PassageQuestion: {
+            /** @description 教材の例で考える問いの本文 */
+            text: string;
+        };
         MessageFeedbackRequest: {
             type: components["schemas"]["MessageFeedbackType"];
         };
@@ -1710,6 +1735,8 @@ export interface components {
              * @default []
              */
             citations: components["schemas"]["Citation"][];
+            /** @description 選んだ文の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。 */
+            passage_question?: components["schemas"]["PassageQuestion"];
             /** @description 学習者の質問にだけ付く。選択がない場合や古いサーバーからの応答では省略する。 */
             focus?: components["schemas"]["MessageFocus"];
             /**
@@ -3256,6 +3283,63 @@ export interface operations {
             };
             /** @description 回答待ち（未回答）の質問は既読にできない */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPassageQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 説明のメッセージ ID */
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 新しく作った問い、または保存済みの問い */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageQuestion"];
+                };
+            };
+            /** @description この説明には問いを出さないと判断した。次回も同じ結果を返す。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 自分のメッセージや教材が見つからない、または機能が無効 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 選んだ文についての質問への回答ではない */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description AI から時間内に結果を得られなかった。保存せず、次の要求で再試行する。 */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

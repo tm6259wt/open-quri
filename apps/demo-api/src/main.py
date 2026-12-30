@@ -11,11 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from quri_chat_core.application.chat_engine import ChatEngine
+from quri_chat_core.application.passage_question_writer import PassageQuestionWriter
 from quri_chat_core.infrastructure.agent_factory import DEFAULT_USAGE_LIMITS
+from quri_chat_core.infrastructure.passage_question_writer import PydanticAIPassageQuestionWriter
 from quri_chat_core.retriever import build_retrieval_tool_factory
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.application.chat import ChatUseCase
+from src.application.passage_questions import PassageQuestions
 from src.config import AgentSettings, LlmProviderName
 from src.infrastructure.catalog_query_service import CatalogQueryService
 from src.infrastructure.chat_db import init_chat_db
@@ -77,6 +80,7 @@ def create_app(
     settings: AgentSettings | None = None,
     *,
     chat_engine: ChatEngine | None = None,
+    passage_question_writer: PassageQuestionWriter | None = None,
     index_conn: sqlite3.Connection | None = None,
     llm_provider: LlmProvider | None = None,
 ) -> FastAPI:
@@ -84,10 +88,11 @@ def create_app(
 
     Args:
         settings: 設定。None の場合は AgentSettings() で環境変数・.env から読み込む。
+        passage_question_writer: テスト用の問いの作り手。
         chat_engine: テスト用フェイクエンジン。None の場合は PydanticAIChatEngine を生成。
         index_conn: テスト用索引コネクション。None の場合は settings.index_db_path から接続。
         llm_provider: テスト用 LlmProvider（HTTP を差し替えたもの）。None の場合は
-            settings.llm_provider から生成。chat_engine を注入したときは使わない。
+            settings.llm_provider から生成。説明と問いで同じモデルを使う。
 
     Raises:
         RuntimeError: 提供元の必須設定または ANSWER_AGENT_MODEL_NAME が未設定
@@ -119,10 +124,17 @@ def create_app(
     trace_log = build_trace_log(settings)
 
     # エンジン構築（テスト時は注入されたエンジンを使用）
-    if chat_engine is None:
+    if chat_engine is None or (settings.passage_help_enabled and passage_question_writer is None):
         if llm_provider is None:
             llm_provider = create_llm_provider(settings)
         model = llm_provider.create_chat_model(settings.answer_agent_model_name)
+        if settings.passage_help_enabled and passage_question_writer is None:
+            passage_question_writer = PydanticAIPassageQuestionWriter(
+                model, trace_sink=trace_log.receive_question if trace_log else None
+            )
+
+    if chat_engine is None:
+        assert llm_provider is not None
         embedder = llm_provider.create_embedder()
         # IndexEmbeddingModelMismatchError を伝播（違うモデルの埋め込みでは検索が的外れになる）
         ensure_index_embedding_model(_index_conn, embedder.model)
@@ -203,6 +215,17 @@ def create_app(
     app.state.thread_repo = thread_repo
     app.state.passage_reader = (
         PdfPassageReader(_index_conn, materials_path) if settings.passage_help_enabled else None
+    )
+    # 図の細かい文字を問いに使うため、説明のときより大きく描く。
+    app.state.passage_questions = (
+        PassageQuestions(
+            thread_repo,
+            PdfPassageReader(_index_conn, materials_path, long_side=2880),
+            passage_question_writer,
+            trace_log.complete_question if trace_log else None,
+        )
+        if settings.passage_help_enabled and passage_question_writer is not None
+        else None
     )
     app.state.catalog_service = catalog_service
     app.state.chat_use_case = use_case

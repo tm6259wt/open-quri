@@ -11,6 +11,7 @@ from quri_chat_core.domain.value_objects.user_id import UserId
 
 from src.application.catalog import CatalogService
 from src.application.chat import ChatUseCase
+from src.application.passage_questions import PassageQuestions
 from src.application.passages import PassageReader
 from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 
@@ -35,6 +36,12 @@ def _passage_reader(request: Request) -> PassageReader | None:
     return reader
 
 
+def _passage_questions(request: Request) -> PassageQuestions | None:
+    questions: PassageQuestions | None = request.app.state.passage_questions
+    return questions
+
+
+PassageQuestionsDep = Annotated[PassageQuestions | None, Depends(_passage_questions)]
 PassageReaderDep = Annotated[PassageReader | None, Depends(_passage_reader)]
 ThreadRepoDep = Annotated[SqliteThreadRepository, Depends(_thread_repo)]
 CatalogServiceDep = Annotated[CatalogService, Depends(_catalog_service)]
