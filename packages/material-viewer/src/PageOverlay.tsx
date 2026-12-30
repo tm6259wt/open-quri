@@ -1,16 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { passageRange, selectedPassage, type PagePassage } from './pageText'
+import type { PageRegion, RegionDrawingProps } from './RegionDrawing'
 import './passage.css'
 
-export type PassageProps = {
+export type PageMark = ({ kind: 'passage' } & PagePassage) | ({ kind: 'region' } & PageRegion)
+
+export type PageSelectionProps = {
   /** 選択範囲の末尾に出す操作。省略時は文字選択を監視しない。 */
   renderPassageAction?: (selection: PagePassage) => ReactNode
-  /** 選択解除後も色を付け、拡大時に画面に残す文。 */
-  markedPassage?: PagePassage | null
+  /** 選択解除後も印を付け、拡大時に画面に残す位置。 */
+  mark?: PageMark | null
+  drawing?: RegionDrawingProps
 }
 
-export function centerPassage(container: HTMLElement, x: number, y: number) {
+export function centerPoint(container: HTMLElement, x: number, y: number) {
   const view = container.getBoundingClientRect()
   container.scrollTop += y - view.top - view.height / 2
   container.scrollLeft += x - view.left - view.width / 2
@@ -32,12 +36,12 @@ function selectionAnchor(root: HTMLElement): Anchor | null {
   return { page, selection: selected, rect: last.getBoundingClientRect() }
 }
 
-export function PassageOverlay({
+export function PageOverlay({
   root,
   pageWidth,
-  markedPassage,
+  mark,
   renderPassageAction,
-}: PassageProps & { root: RefObject<HTMLDivElement | null>; pageWidth?: number }) {
+}: PageSelectionProps & { root: RefObject<HTMLDivElement | null>; pageWidth?: number }) {
   const enabled = !!renderPassageAction
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const action = useRef<HTMLDivElement>(null)
@@ -88,16 +92,17 @@ export function PassageOverlay({
     el.style.top = `${y - page.top}px`
   }, [anchor, root])
 
-  const pageNumber = markedPassage?.pageNumber
-  const text = markedPassage?.text
-  const occurrence = markedPassage?.occurrence
+  const pageNumber = mark?.pageNumber
+  const passage = mark?.kind === 'passage' ? mark : null
+  const text = passage?.text
+  const occurrence = passage?.occurrence
+  const box = mark?.kind === 'region' ? mark.box : null
   const position = useRef<{ page: Element; x: number; y: number; visible: boolean } | null>(null)
   useLayoutEffect(() => {
     const container = root.current
-    if (!container || !pageNumber || !text) return
+    if (!container || !pageNumber) return
     const page = container.querySelector(`[data-page-number="${pageNumber}"]`)
     if (!page) return
-    page.classList.add('quri-marked-page')
     const checkVisibility = () => {
       const point = position.current
       if (!point) return
@@ -108,6 +113,18 @@ export function PassageOverlay({
       point.visible = x >= view.left && x <= view.right && y >= view.top && y <= view.bottom
     }
     const update = () => {
+      if (box) {
+        position.current = {
+          page,
+          x: box.left + box.width / 2,
+          y: box.top + box.height / 2,
+          visible: false,
+        }
+        checkVisibility()
+        return
+      }
+      if (!text) return
+      page.classList.add('quri-marked-page')
       const range = passageRange(page, { text, occurrence })
       if (!range) return
       if (globalThis.CSS?.highlights && globalThis.Highlight)
@@ -126,7 +143,7 @@ export function PassageOverlay({
     }
     update()
     const observer = new MutationObserver(update)
-    observer.observe(page, { subtree: true, childList: true })
+    if (!box) observer.observe(page, { subtree: true, childList: true })
     container.addEventListener('scroll', checkVisibility)
     return () => {
       page.classList.remove('quri-marked-page')
@@ -135,7 +152,7 @@ export function PassageOverlay({
       observer.disconnect()
       globalThis.CSS?.highlights?.delete('quri-passage')
     }
-  }, [root, pageNumber, text, occurrence])
+  }, [root, pageNumber, text, occurrence, box])
 
   const previousWidth = useRef(pageWidth)
   // 文字層は遅れて描き直されるので、変更前の文の位置を新しいページ枠に当てはめる。
@@ -146,7 +163,7 @@ export function PassageOverlay({
     const container = root.current
     if (!container || !point?.visible) return
     const bounds = point.page.getBoundingClientRect()
-    centerPassage(
+    centerPoint(
       container,
       bounds.left + bounds.width * point.x,
       bounds.top + bounds.height * point.y

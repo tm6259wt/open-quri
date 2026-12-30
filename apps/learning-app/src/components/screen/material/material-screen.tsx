@@ -32,7 +32,7 @@ export type MaterialChatProps = Partial<
     | 'placeholder'
     | 'emptyMessage'
     | 'inputPrefix'
-    | 'passageNavigation'
+    | 'focusNavigation'
     | 'passageQuestions'
     | 'onCitationClick'
     | 'onFeedback'
@@ -44,8 +44,8 @@ export type MaterialChatProps = Partial<
 > & { questionSetting?: { enabled: boolean; onChange: (enabled: boolean) => void } }
 
 export type MaterialScreenProps = MaterialChatProps & {
-  /** 新たに文を選んだときにチャットへ切り替え、入力欄へフォーカスする。 */
-  selectedPassage?: ChatMessageItem['focus']
+  /** 質問の対象を選んだときにチャットへ切り替え、入力欄へフォーカスする。 */
+  selectedFocus?: ChatMessageItem['focus']
   /** メインコンテンツ領域（PDF ビューア等） */
   children: ReactNode
   /** 閉じるボタン押下時のコールバック */
@@ -373,7 +373,7 @@ export function MaterialScreen({
   headerActions,
   headerStandaloneActions,
   chatPanelOpen = false,
-  selectedPassage,
+  selectedFocus,
   onToggleChatPanel,
   onNewChat,
   chats,
@@ -389,16 +389,16 @@ export function MaterialScreen({
   // パネルを閉じると中身もアンマウントされる。開き直したときに同じタブを表示できるよう、選んだタブはこの画面の state に置く
   const [sidePanelTab, setSidePanelTab] = useState<SidePanelTab>('chat')
 
-  const [previousSelection, setPreviousSelection] = useState(selectedPassage)
-  if (previousSelection !== selectedPassage) {
-    setPreviousSelection(selectedPassage)
-    if (selectedPassage) setSidePanelTab('chat')
+  const [previousSelection, setPreviousSelection] = useState(selectedFocus)
+  if (previousSelection !== selectedFocus) {
+    setPreviousSelection(selectedFocus)
+    if (selectedFocus) setSidePanelTab('chat')
   }
   const inputRef = useCallback(
     (input: HTMLTextAreaElement | null) => {
-      if (selectedPassage) input?.focus({ preventScroll: true })
+      if (selectedFocus) input?.focus({ preventScroll: true })
     },
-    [selectedPassage]
+    [selectedFocus]
   )
   const handleTogglePanel = () => {
     if (onToggleChatPanel) {

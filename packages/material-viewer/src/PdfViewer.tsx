@@ -6,7 +6,7 @@ import {
   useCallback,
   useImperativeHandle,
 } from 'react'
-import type { Ref } from 'react'
+import type { MouseEvent, Ref } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import type { DocumentProps } from 'react-pdf'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -14,7 +14,8 @@ import { ChevronLeft, ChevronRight, FileX } from 'lucide-react'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
 import { passageRange, type PagePassage } from './pageText'
-import { centerPassage, PassageOverlay, type PassageProps } from './PassageOverlay'
+import { centerPoint, PageOverlay, type PageSelectionProps } from './PageOverlay'
+import { RegionDrawing, type PageRegion } from './RegionDrawing'
 import { stableCacheKey } from './stableCacheKey'
 import { PdfSkeleton } from './PdfSkeleton'
 
@@ -56,6 +57,18 @@ function addPageWindow(target: Set<number>, center: number, totalPages: number) 
   for (let page = start; page <= end; page++) {
     target.add(page)
   }
+}
+
+/** スクロールバーへの押下だけは通す */
+function stopSelection(event: MouseEvent) {
+  const container = event.currentTarget
+  const { left, top } = container.getBoundingClientRect()
+  const x = event.clientX - left - container.clientLeft
+  const y = event.clientY - top - container.clientTop
+  const onScrollbar =
+    event.target === container &&
+    (x < 0 || x >= container.clientWidth || y >= container.clientHeight)
+  if (!onScrollbar) event.preventDefault()
 }
 
 /** textLayer を残し canvas だけを仮想化する。外れたらページの画像資源を解放する（描画中なら PDF.js が完了後に再試行する） */
@@ -117,7 +130,7 @@ export type PdfViewerPreviewProps = PdfViewerCommonProps & {
 
 /** 全ページの縦スクロール表示。canvas は可視ページと前後だけに描き、textLayer は全ページ残す（issue #1227） */
 export type PdfViewerFullProps = PdfViewerCommonProps &
-  PassageProps & {
+  PageSelectionProps & {
     mode: 'full'
     /** コンテナ幅に対する倍率（0.25〜4.0、デフォルト 1.0＝全幅1枚） */
     zoom?: number
@@ -128,8 +141,13 @@ export type PdfViewerFullProps = PdfViewerCommonProps &
   }
 
 export type PdfViewerHandle = {
-  /** 指定ページ（1-based）の文を中央に表示し、文がない場合はページ先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
-  goToPage: (page: number, passage?: Pick<PagePassage, 'text' | 'occurrence'>) => boolean
+  /** 指定ページ（1-based）の印を中央に表示し、印がない場合はページ先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
+  goToPage: (
+    page: number,
+    target?:
+      | (Pick<PagePassage, 'text' | 'occurrence'> & { kind?: 'passage' })
+      | { kind: 'region'; box: PageRegion['box'] }
+  ) => boolean
 }
 
 export type PdfViewerProps = PdfViewerPreviewProps | PdfViewerFullProps
@@ -139,6 +157,19 @@ export function PdfViewer(props: PdfViewerProps) {
   const { url, mode, revisedAt, totalPages, onPageChange, onLoadSuccess, onError } = props
   // フルモード用 zoom: コンテナ幅に対する倍率（デフォルト 1.0 = 全幅＝1枚表示）
   const zoom = props.mode === 'full' ? (props.zoom ?? 1.0) : 1
+
+  const cancelDrawing = props.mode === 'full' ? props.drawing?.onCancel : undefined
+  useEffect(() => {
+    if (!cancelDrawing) return
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // 教材全体を閉じる Esc には伝えない。
+      event.preventDefault()
+      cancelDrawing()
+    }
+    document.addEventListener('keydown', cancel)
+    return () => document.removeEventListener('keydown', cancel)
+  }, [cancelDrawing])
 
   // ref にして prop が変わっても再スクロールしない。null は復元不要／復元済み（issue #1211）
   const rawInitialPage = props.mode === 'full' ? props.initialPage : undefined
@@ -308,7 +339,7 @@ export function PdfViewer(props: PdfViewerProps) {
   useImperativeHandle(
     props.mode === 'full' ? props.ref : undefined,
     () => ({
-      goToPage: (page, passage) => {
+      goToPage: (page, target) => {
         // 寸法と幅の確定前は着地がずれ、幅 0（非表示）では動かないまま復元の待機だけが消える
         if (numPages == null || pageDims == null || !pageWidth) return false
         if (!Number.isInteger(page) || page < 1 || page > numPages) return false
@@ -317,9 +348,20 @@ export function PdfViewer(props: PdfViewerProps) {
         // 復元の待機を残すと、IO の通知の抑止と幅変更時の再スクロールが移動を打ち消す
         pendingRestorePageRef.current = null
         const root = ioRootRef.current
-        const rect = passage && passageRange(wrapper, passage)?.getBoundingClientRect()
+        if (target?.kind === 'region') {
+          if (!root) return false
+          const { box } = target
+          const bounds = wrapper.getBoundingClientRect()
+          centerPoint(
+            root,
+            bounds.left + bounds.width * (box.left + box.width / 2),
+            bounds.top + bounds.height * (box.top + box.height / 2)
+          )
+          return true
+        }
+        const rect = target && passageRange(wrapper, target)?.getBoundingClientRect()
         if (root && rect?.height) {
-          centerPassage(root, rect.left + rect.width / 2, rect.top + rect.height / 2)
+          centerPoint(root, rect.left + rect.width / 2, rect.top + rect.height / 2)
         } else {
           wrapper.scrollIntoView({ block: 'start', behavior: 'auto' })
         }
@@ -549,6 +591,8 @@ export function PdfViewer(props: PdfViewerProps) {
       {/* スクロールバーの出現で幅が縮み復元の着地がずれないよう、ガターを最初から確保する */}
       <div
         ref={ioRootRef}
+        // user-select で止めると全ページの文字のスタイルを計算し直し、148 ページの教材で 0.2 秒遅れる
+        onMouseDown={props.drawing ? stopSelection : undefined}
         className="flex w-full flex-1 overflow-auto px-4 py-4 [scrollbar-gutter:stable]"
       >
         {error && (
@@ -568,6 +612,10 @@ export function PdfViewer(props: PdfViewerProps) {
             {numPages != null &&
               pageDims != null &&
               Array.from({ length: numPages }, (_, i) => i + 1).map((pageNumber) => {
+                const box =
+                  props.mark?.kind === 'region' && props.mark.pageNumber === pageNumber
+                    ? props.mark.box
+                    : null
                 const dims = pageDims.get(pageNumber)
                 // react-pdf の canvas 高さと計算順まで同じ式にして 1px のズレも作らない
                 const wrapperHeight =
@@ -589,17 +637,32 @@ export function PdfViewer(props: PdfViewerProps) {
                       renderCanvas={canvasPages.has(pageNumber)}
                       width={pageWidth}
                     />
+                    {box && (
+                      <div
+                        aria-hidden="true"
+                        className="quri-region-frame pointer-events-none absolute z-10 rounded-sm"
+                        style={{
+                          left: box.left * 100 + '%',
+                          top: box.top * 100 + '%',
+                          width: box.width * 100 + '%',
+                          height: box.height * 100 + '%',
+                        }}
+                      />
+                    )}
+                    {props.drawing && canvasPages.has(pageNumber) && (
+                      <RegionDrawing pageNumber={pageNumber} onDraw={props.drawing.onDraw} />
+                    )}
                   </div>
                 )
               })}
           </Document>
         )}
-        {pageDims && (props.renderPassageAction || props.markedPassage) && (
-          <PassageOverlay
+        {pageDims && !props.drawing && (props.renderPassageAction || props.mark) && (
+          <PageOverlay
             root={ioRootRef}
             pageWidth={pageWidth}
             renderPassageAction={props.renderPassageAction}
-            markedPassage={props.markedPassage}
+            mark={props.mark}
           />
         )}
       </div>

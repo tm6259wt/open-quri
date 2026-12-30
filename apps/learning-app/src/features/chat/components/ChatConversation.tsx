@@ -83,9 +83,10 @@ export type ChatConversationProps = {
   messages: ChatMessageItem[]
   passageQuestions?: QuestionControls
   /** 開いている教材の引用と回答中のページ番号から PDF に移動する。 */
-  passageNavigation?: {
+  focusNavigation?: {
     materialId: string
     count: number
+    pictureOf?: (focus: MessageFocus) => string | undefined
     jump: (focus: MessageFocus, page: number) => void
   }
   /** 引用元カードクリック時のコールバック */
@@ -413,21 +414,30 @@ function FeedbackButtons({
   )
 }
 
-function PassageQuote({
+function FocusQuote({
   focus,
   navigation,
 }: {
   focus: MessageFocus
-  navigation?: ChatConversationProps['passageNavigation']
+  navigation?: ChatConversationProps['focusNavigation']
 }) {
   const t = useTranslation()
   const page = focus.page_number
+  const picture = navigation?.pictureOf?.(focus)
   const quote = (
     <span className="flex min-w-0 items-center gap-2 border-s-2 border-accent ps-2 text-sm text-secondary-foreground">
       <bdi className="shrink-0 font-medium">{t('material_note_page', { page })}</bdi>
-      <bdi className="truncate">
-        {focus.type === 'material_passage' ? focus.text : t('material_region')}
-      </bdi>
+      {picture ? (
+        <img
+          src={picture}
+          className="h-8 max-w-28 rounded object-contain"
+          alt={t('material_region')}
+        />
+      ) : (
+        <bdi className="truncate">
+          {focus.type === 'material_passage' ? focus.text : t('material_region')}
+        </bdi>
+      )}
     </span>
   )
   return navigation?.materialId === focus.material_id && page <= navigation.count ? (
@@ -646,7 +656,7 @@ export function ChatConversation({
   inputPrefix,
   emptyMessage,
   inputRef,
-  passageNavigation,
+  focusNavigation,
   passageQuestions,
   onFeedback,
   pendingFeedbackMessageIds,
@@ -790,7 +800,7 @@ export function ChatConversation({
                           message={msg}
                           quote={
                             focus && !isSameFocus(focus, previous) ? (
-                              <PassageQuote focus={focus} navigation={passageNavigation} />
+                              <FocusQuote focus={focus} navigation={focusNavigation} />
                             ) : null
                           }
                           isEditing={editingMessageId === msg.id}
@@ -814,10 +824,10 @@ export function ChatConversation({
                             <ChatMarkdown
                               dataImagesOnly
                               pages={
-                                previous && passageNavigation?.materialId === previous.material_id
+                                previous && focusNavigation?.materialId === previous.material_id
                                   ? {
-                                      count: passageNavigation.count,
-                                      jump: (page) => passageNavigation.jump(previous, page),
+                                      count: focusNavigation.count,
+                                      jump: (page) => focusNavigation.jump(previous, page),
                                     }
                                   : undefined
                               }

@@ -62,12 +62,12 @@ function joinHeaderActions(...groups: ReactNode[]) {
 }
 
 export type MaterialViewerContent = {
-  /** 選択後の操作と、質問した文の印を PDF に渡す。 */
+  /** 選択後の操作と、質問の対象の印を PDF に渡す。 */
   content: (
-    passage: Pick<MaterialFullViewerProps, 'markedPassage' | 'renderPassageAction'>
+    selection: Pick<MaterialFullViewerProps, 'mark' | 'renderPassageAction' | 'drawing'>
   ) => ReactNode
-  /** 文について質問できる PDF のページ数。対象外なら null。 */
-  passagePages: number | null
+  /** 選んだ所を質問できる PDF のページ数。対象外なら null。 */
+  focusPages: number | null
   headerActions: ReactNode
   headerStandaloneActions: ReactNode
   annotationViewer: AnnotationViewer | null
@@ -75,7 +75,7 @@ export type MaterialViewerContent = {
   /** 手で元のページに戻ったときも戻る操作を隠すための表示位置。 */
   currentPage: number | null
   /** 全ページが収まる場合はスクロール通知が来ないので、選択したページを明示する。 */
-  onPassagePageChange: (page: number) => void
+  onFocusPageChange: (page: number) => void
   goToPage: PdfViewerHandle['goToPage']
 }
 
@@ -245,11 +245,11 @@ export function MaterialViewer({
     </div>
   )
 
-  const content: MaterialViewerContent['content'] = (passage) =>
+  const content: MaterialViewerContent['content'] = (selection) =>
     contentUrl ? (
       <ErrorBoundary resetKeys={[viewerKey]} fallback={unavailable}>
         <MaterialFullViewer
-          {...passage}
+          {...selection}
           // key を外すと教材・ドキュメントの切替時に initialPage が読み直されない。
           key={viewerKey}
           url={contentUrl}
@@ -270,7 +270,7 @@ export function MaterialViewer({
     <MaterialViewerSlot
       viewer={{
         content,
-        passagePages:
+        focusPages:
           material.passage_help_enabled === true &&
           contentUrl &&
           detectMaterialType(contentUrl) === 'pdf'
@@ -284,9 +284,9 @@ export function MaterialViewer({
             ? { documentId: annotationViewer.documentId, pageNumber: currentPage }
             : null,
         currentPage,
-        onPassagePageChange: setCurrentPage,
-        goToPage: (pageNumber, passage) =>
-          viewerRef.current?.goToPage(pageNumber, passage) ?? false,
+        onFocusPageChange: setCurrentPage,
+        goToPage: (pageNumber, selection) =>
+          viewerRef.current?.goToPage(pageNumber, selection) ?? false,
       }}
     >
       {children}

@@ -24,7 +24,7 @@ import {
 import { MaterialPreview } from '@/features/course'
 import { trackEvent } from '@/lib/analytics'
 import { useApi } from '@/lib/api-context'
-import { usePassage } from './usePassage'
+import { useMaterialFocus } from './useMaterialFocus'
 
 export type MaterialChatControls = Pick<
   MaterialScreenProps,
@@ -67,7 +67,10 @@ type MaterialChatProps = {
   courseSlug: string
   lectureSlug?: string | null
   materialTitle: string
-  children: (chat: MaterialChatControls, passage: ReturnType<typeof usePassage>) => ReactNode
+  children: (
+    chat: MaterialChatControls,
+    selection: ReturnType<typeof useMaterialFocus>
+  ) => ReactNode
 }
 
 export function MaterialChat({
@@ -182,7 +185,7 @@ export function MaterialChat({
     return mergeInstructorQuestionMarkers(base, instructorQuestions)
   }, [thread?.messages, serverThread?.messages, instructorQuestions])
 
-  const passage = usePassage(materialId, messages)
+  const selection = useMaterialFocus(materialId, messages)
   const { enabled, setEnabled } = useQuestionSettingStore()
   const questions = usePassageQuestion(materialId, courseSlug)
   const handleSubmit = (text: string) => {
@@ -207,10 +210,10 @@ export function MaterialChat({
             label: materialTitle,
           },
       references,
-      focus: passage.focus,
-      // 選んだ文は次の質問にも付いたままなので、問いは同じ文について一度だけ頼む
+      focus: selection.focus,
+      // 札は次の質問にも付いたままなので、同じ対象への問いは一度だけ頼む
       onAnswerFinished: questions.beginSend(
-        passageHelpEnabled && enabled && !!passage.focus && !passage.asked
+        passageHelpEnabled && enabled && !!selection.focus && !selection.asked
       ),
       onThreadConfirmed: (realThreadId) => setActiveThread({ kind: 'confirmed', id: realThreadId }),
     })
@@ -224,7 +227,8 @@ export function MaterialChat({
         course_slug: courseSlug,
         ...(lectureSlug ? { lecture_slug: lectureSlug } : {}),
         attached_material_count: references.length,
-        has_passage: !!passage.focus,
+        has_passage: selection.focus?.type === 'material_passage',
+        has_region: selection.focus?.type === 'material_region',
         message_length: text.length,
       })
     } else {
@@ -236,7 +240,8 @@ export function MaterialChat({
         course_slug: courseSlug,
         ...(lectureSlug ? { lecture_slug: lectureSlug } : {}),
         attached_material_count: references.length,
-        has_passage: !!passage.focus,
+        has_passage: selection.focus?.type === 'material_passage',
+        has_region: selection.focus?.type === 'material_region',
         message_length: text.length,
       })
     }
@@ -276,7 +281,7 @@ export function MaterialChat({
     onNewChat: () => {
       setActiveThread(null)
       questions.changeChat()
-      passage.changeChat()
+      selection.changeChat()
       clearDetailSelection()
     },
     chats: scopedChats.slice(0, 5),
@@ -284,7 +289,7 @@ export function MaterialChat({
     onChatClick: (thread) => {
       setActiveThread({ kind: 'confirmed', id: thread.id })
       questions.changeChat()
-      passage.changeChat()
+      selection.changeChat()
       clearDetailSelection()
     },
     onRenameChat: (thread, title) => renameThread(thread.id, title),
@@ -292,7 +297,7 @@ export function MaterialChat({
 
   return (
     <>
-      {children(chat, passage)}
+      {children(chat, selection)}
       <CitationPreviewDialog
         source={previewSource}
         onClose={() => setPreviewSource(null)}
