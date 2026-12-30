@@ -11,20 +11,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from quri_chat_core.application.chat_engine import ChatEngine
-from quri_chat_core.application.passage_question_writer import PassageQuestionWriter
+from quri_chat_core.application.focus_question_writer import FocusQuestionWriter
 from quri_chat_core.infrastructure.agent_factory import DEFAULT_USAGE_LIMITS
-from quri_chat_core.infrastructure.passage_question_writer import PydanticAIPassageQuestionWriter
+from quri_chat_core.infrastructure.focus_question_writer import PydanticAIFocusQuestionWriter
 from quri_chat_core.retriever import build_retrieval_tool_factory
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.application.chat import ChatUseCase
-from src.application.passage_questions import PassageQuestions
+from src.application.focus_questions import FocusQuestions
 from src.config import AgentSettings, LlmProviderName
 from src.infrastructure.catalog_query_service import CatalogQueryService
 from src.infrastructure.chat_db import init_chat_db
 from src.infrastructure.index_db import connect_index, ensure_index_embedding_model
 from src.infrastructure.llm_provider import LlmProvider, create_llm_provider
-from src.infrastructure.pdf_passage_reader import PdfPassageReader
+from src.infrastructure.pdf_focus_reader import PdfFocusReader
 from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 from src.infrastructure.retrieval.sqlite_retriever import (
     SqliteKeywordRetriever,
@@ -80,7 +80,7 @@ def create_app(
     settings: AgentSettings | None = None,
     *,
     chat_engine: ChatEngine | None = None,
-    passage_question_writer: PassageQuestionWriter | None = None,
+    focus_question_writer: FocusQuestionWriter | None = None,
     index_conn: sqlite3.Connection | None = None,
     llm_provider: LlmProvider | None = None,
 ) -> FastAPI:
@@ -88,7 +88,7 @@ def create_app(
 
     Args:
         settings: 設定。None の場合は AgentSettings() で環境変数・.env から読み込む。
-        passage_question_writer: テスト用の問いの作り手。
+        focus_question_writer: テスト用の問いの作り手。
         chat_engine: テスト用フェイクエンジン。None の場合は PydanticAIChatEngine を生成。
         index_conn: テスト用索引コネクション。None の場合は settings.index_db_path から接続。
         llm_provider: テスト用 LlmProvider（HTTP を差し替えたもの）。None の場合は
@@ -126,8 +126,8 @@ def create_app(
     if llm_provider is None:
         llm_provider = create_llm_provider(settings)
     model = llm_provider.create_chat_model(settings.answer_agent_model_name)
-    if passage_question_writer is None:
-        passage_question_writer = PydanticAIPassageQuestionWriter(
+    if focus_question_writer is None:
+        focus_question_writer = PydanticAIFocusQuestionWriter(
             model, trace_sink=trace_log.receive_question if trace_log else None
         )
 
@@ -211,15 +211,15 @@ def create_app(
 
     # アプリ状態への格納
     app.state.thread_repo = thread_repo
-    app.state.passage_reader = (
-        PdfPassageReader(_index_conn, materials_path) if settings.passage_help_enabled else None
+    app.state.focus_reader = (
+        PdfFocusReader(_index_conn, materials_path) if settings.passage_help_enabled else None
     )
     # 図の細かい文字を問いに使うため、説明のときより大きく描く。
-    app.state.passage_questions = (
-        PassageQuestions(
+    app.state.focus_questions = (
+        FocusQuestions(
             thread_repo,
-            PdfPassageReader(_index_conn, materials_path, long_side=2880),
-            passage_question_writer,
+            PdfFocusReader(_index_conn, materials_path, long_side=2880),
+            focus_question_writer,
             trace_log.complete_question if trace_log else None,
         )
         if settings.passage_help_enabled

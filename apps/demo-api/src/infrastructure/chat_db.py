@@ -64,7 +64,34 @@ CREATE TABLE IF NOT EXISTS message_focus (
     page_number INTEGER NOT NULL,
     text TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS message_region_focus (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    material_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL,
+    box_left REAL NOT NULL,
+    box_top REAL NOT NULL,
+    width REAL NOT NULL,
+    height REAL NOT NULL
+);
 """
+
+# 既存の文の表を作り直さず、どちらの表から書いても一つの質問に一つだけ残す。
+_CHAT_SCHEMA_DDL += "".join(
+    f"""
+CREATE TRIGGER IF NOT EXISTS {table}_exclusive_{event}
+BEFORE {event} ON {table}
+WHEN EXISTS (SELECT 1 FROM {other} WHERE message_id = NEW.message_id)
+BEGIN
+    SELECT RAISE(ABORT, 'message already has a focus');
+END;
+"""
+    for table, other in (
+        ("message_focus", "message_region_focus"),
+        ("message_region_focus", "message_focus"),
+    )
+    for event in ("INSERT", "UPDATE")
+)
 
 _INCOMPATIBLE_SCHEMA_ERROR = (
     "既存のchat.sqliteは現行スキーマと互換性がありません。"

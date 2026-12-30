@@ -23,6 +23,8 @@ from quri_chat_core.domain.errors import ThreadNotFoundError
 from quri_chat_core.domain.thread_repository import ThreadRepository
 from quri_chat_core.domain.trace.trace import Trace
 from quri_chat_core.domain.value_objects.context_reference import ContextReference
+from quri_chat_core.domain.value_objects.focus_view import FocusView, focus_of
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.parent_ref import (
@@ -30,7 +32,6 @@ from quri_chat_core.domain.value_objects.parent_ref import (
     RootParent,
     SequenceParent,
 )
-from quri_chat_core.domain.value_objects.passage_view import PassageView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 from quri_chat_core.domain.value_objects.scope import Scope
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
@@ -53,7 +54,7 @@ class ChatInput:
     # None=アクティブパス末端を親とする通常送信。SequenceParent はその親→root を文脈に
     # 再生成（第二階層以降の編集）、RootParent は文脈なしで第一階層に作成（第一階層の編集）。
     parent: ParentRef | None = None
-    passage: PassageView | None = None
+    focus_view: FocusView | None = None
 
 
 class TraceRecorder(Protocol):
@@ -152,16 +153,17 @@ class ChatUseCase:
                 不在・別スレッドの場合。HTTP 404はpresentationの事前検証が返し、
                 ここは非HTTP呼び出し元への防御となる。
         """
-        passage = input_data.passage
-        focus = passage.passage if passage else None
+        focus_view = input_data.focus_view
+        focus = focus_of(focus_view) if focus_view else None
         # 1. スレッド取得または新規作成
         thread: Thread
         if input_data.thread_id is None:
-            title = self._generate_title(
-                f"p.{focus.page_number} {' '.join(focus.text.split())}"
-                if focus
+            subject = (
+                " ".join(focus.text.split())
+                if isinstance(focus, MaterialPassage)
                 else input_data.message
             )
+            title = self._generate_title(f"p.{focus.page_number} {subject}" if focus else subject)
             scope = input_data.resolved_scope.to_scope() if input_data.resolved_scope else None
             thread = await self._repository.create_thread(
                 user_sub=input_data.user_sub,
@@ -205,8 +207,8 @@ class ChatUseCase:
                 input_data.message,
                 history,
                 resolved_scope=input_data.resolved_scope,
-                # passage を受け取らないエンジン（テストの代役など）も動くように、あるときだけ渡す
-                **({"passage": passage} if passage else {}),
+                # focus_view を受け取らないエンジン（テストの代役など）も動くように、あるときだけ渡す
+                **({"focus_view": focus_view} if focus_view else {}),
             )
             async for event in self._save_finished_tools(
                 reducer, engine_events, thread.id, sequence.id

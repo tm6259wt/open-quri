@@ -36,7 +36,12 @@ from quri_chat_core.domain.value_objects.context_reference import (
     ProbingResultReference,
 )
 from quri_chat_core.domain.value_objects.message_feedback_type import MessageFeedbackType
-from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+from quri_chat_core.domain.value_objects.message_focus import (
+    MaterialPassage,
+    MaterialRegion,
+    MessageFocus,
+    PageBox,
+)
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.parent_ref import (
@@ -50,9 +55,20 @@ from quri_chat_core.domain.value_objects.source_document import SourceDocument
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.domain.value_objects.user_id import UserId
 
-from src.application.passage_questions import Decision, Explanation, NotPassageExplanationError
+from src.application.focus_questions import Decision, Explanation, NotFocusExplanationError
 
 Result = TypeVar("Result")
+
+
+def _message_focus(row: sqlite3.Row) -> MessageFocus | None:
+    if row["material_id"] is None:
+        return None
+    material_id = UUID(row["material_id"])
+    if row["text"] is not None:
+        return MaterialPassage(material_id, row["page_number"], row["text"])
+    box = PageBox(row["box_left"], row["box_top"], row["width"], row["height"])
+    return MaterialRegion(material_id, row["page_number"], box)
+
 
 # 日時の変換
 
@@ -414,12 +430,15 @@ class SqliteThreadRepository(ThreadRepository):
         row = self._conn.execute(
             """
             SELECT t.external_id AS thread_id, a.content AS explanation, q.content AS question,
-                   f.material_id, f.page_number, f.text, p.message_id, p.text AS passage_question
+                   coalesce(f.material_id, r.material_id) AS material_id,
+                   coalesce(f.page_number, r.page_number) AS page_number,
+                   f.text, r.box_left, r.box_top, r.width, r.height, p.message_id, p.text AS passage_question
             FROM messages a
             JOIN sequences s ON s.id = a.sequence_id
             JOIN threads t ON t.id = s.thread_id
             LEFT JOIN messages q ON a.role = 'assistant' AND q.sequence_id = s.id AND q.role = 'user'
             LEFT JOIN message_focus f ON f.message_id = q.id
+            LEFT JOIN message_region_focus r ON r.message_id = q.id
             LEFT JOIN passage_questions p ON p.message_id = a.id
             WHERE a.external_id = ?
             """,
@@ -427,13 +446,13 @@ class SqliteThreadRepository(ThreadRepository):
         ).fetchone()
         if row is None:
             raise MessageNotFoundError(message_id)
-        if row["material_id"] is None:
-            raise NotPassageExplanationError
+        if (focus := _message_focus(row)) is None:
+            raise NotFocusExplanationError
         if row["message_id"] is not None:
             return Decision(row["passage_question"])
         return Explanation(
             ThreadId(UUID(row["thread_id"])),
-            MaterialPassage(UUID(row["material_id"]), row["page_number"], row["text"]),
+            focus,
             row["question"],
             row["explanation"],
         )
@@ -757,7 +776,23 @@ class SqliteThreadRepository(ThreadRepository):
                 message.sent_at.isoformat(),
             ),
         )
-        if (focus := message.focus) is not None:
+        if isinstance(focus := message.focus, MaterialRegion):
+            box = focus.box
+            self._conn.execute(
+                "INSERT INTO message_region_focus "
+                "(message_id, material_id, page_number, box_left, box_top, width, height) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    cursor.lastrowid,
+                    str(focus.material_id),
+                    focus.page_number,
+                    box.left,
+                    box.top,
+                    box.width,
+                    box.height,
+                ),
+            )
+        elif focus is not None:
             self._conn.execute(
                 "INSERT INTO message_focus (message_id, material_id, page_number, text) "
                 "VALUES (?, ?, ?, ?)",
@@ -817,10 +852,13 @@ class SqliteThreadRepository(ThreadRepository):
             """
             SELECT m.sequence_id AS seq_id, m.external_id, m.role, m.content,
                    m.citations, m.msg_references, m.sent_at, m.feedback_type,
-                   f.material_id, f.page_number, f.text, p.text AS passage_question
+                   coalesce(f.material_id, r.material_id) AS material_id,
+                   coalesce(f.page_number, r.page_number) AS page_number,
+                   f.text, r.box_left, r.box_top, r.width, r.height, p.text AS passage_question
             FROM messages m
             LEFT JOIN passage_questions p ON p.message_id = m.id
             LEFT JOIN message_focus f ON f.message_id = m.id
+            LEFT JOIN message_region_focus r ON r.message_id = m.id
             JOIN sequences s ON m.sequence_id = s.id
             WHERE s.thread_id = ?
             ORDER BY m.sent_at ASC
@@ -837,13 +875,7 @@ class SqliteThreadRepository(ThreadRepository):
                 content=row["content"],
                 sent_at=_parse_dt(row["sent_at"]),
                 passage_question=row["passage_question"],
-                focus=MaterialPassage(
-                    material_id=UUID(row["material_id"]),
-                    page_number=row["page_number"],
-                    text=row["text"],
-                )
-                if row["material_id"] is not None
-                else None,
+                focus=_message_focus(row),
                 references=_json_to_references(row["msg_references"]),
                 citations=_json_to_citations(row["citations"], msg_uuid),
                 feedback=MessageFeedbackType(fb_raw) if fb_raw else None,

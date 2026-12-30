@@ -2,12 +2,14 @@
 
 from contextlib import closing
 from io import BytesIO
-from math import nextafter
+from math import ceil, floor, nextafter
 from pathlib import Path
 from threading import Lock
 
 import pypdfium2 as pdfium
-from quri_chat_core.domain.value_objects.passage_view import PagePicture
+from PIL import Image, ImageDraw
+from quri_chat_core.domain.value_objects.focus_view import PagePicture
+from quri_chat_core.domain.value_objects.message_focus import PageBox
 
 # PDFium は異なる文書でも複数のスレッドから同時に呼べない。
 _pdfium_lock = Lock()
@@ -36,6 +38,10 @@ def read_pdf_pages(path: Path, *, first: int = 1, last: int | None = None) -> li
 
 def render_pdf_page(path: Path, page_number: int, *, long_side: int) -> PagePicture:
     """選んだ文のページだけを、回転後の縦横比を保って PNG にする。"""
+    return _png(_render(path, page_number, long_side))
+
+
+def _render(path: Path, page_number: int, long_side: int) -> Image.Image:
     with (
         _pdfium_lock,
         pdfium.PdfDocument(path) as document,
@@ -44,7 +50,42 @@ def render_pdf_page(path: Path, page_number: int, *, long_side: int) -> PagePict
         # render は画素数を切り上げるので、丸め誤差で長辺が 1 画素増えないようにする
         scale = nextafter(long_side / max(page.get_size()), 0)
         with closing(page.render(scale=scale)) as bitmap:
-            image = bitmap.to_pil().copy()
+            return bitmap.to_pil().copy()
+
+
+def _png(image: Image.Image) -> PagePicture:
     with image, BytesIO() as output:
         image.save(output, format="PNG")
         return PagePicture(output.getvalue(), "image/png", image.width, image.height)
+
+
+def render_pdf_region(
+    path: Path, page_number: int, box: PageBox, *, long_side: int
+) -> tuple[PagePicture, PagePicture]:
+    """PDFium が回転を反映した後の画像を使い、表示と同じ座標で切り抜く。"""
+    image = _render(path, page_number, 2880)
+    margin = image.width * 0.012
+    crop = image.crop(
+        (
+            max(0, floor(box.left * image.width - margin)),
+            max(0, floor(box.top * image.height - margin)),
+            min(image.width, ceil((box.left + box.width) * image.width + margin)),
+            min(image.height, ceil((box.top + box.height) * image.height + margin)),
+        )
+    )
+    crop.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+    image.thumbnail((long_side, long_side), Image.Resampling.LANCZOS)
+    stroke = max(1, round(image.width / 320))
+    # Pillow は線を内側に描き、右端と下端の画素も含む。
+    ImageDraw.Draw(image).rounded_rectangle(
+        (
+            floor(box.left * image.width) - stroke,
+            floor(box.top * image.height) - stroke,
+            ceil((box.left + box.width) * image.width) + stroke - 1,
+            ceil((box.top + box.height) * image.height) + stroke - 1,
+        ),
+        radius=stroke,
+        outline="#e8590c",
+        width=stroke,
+    )
+    return _png(image), _png(crop)
