@@ -76,16 +76,13 @@ def render_pdf_region(
     crop.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
     image.thumbnail((long_side, long_side), Image.Resampling.LANCZOS)
     stroke = max(1, round(image.width / 320))
+    # 線は範囲の外に描く。ページの端まで囲んだ辺は、消えないように端に描く。
+    left = max(0, floor(box.left * image.width) - stroke)
+    top = max(0, floor(box.top * image.height) - stroke)
+    right = min(image.width, ceil((box.left + box.width) * image.width) + stroke)
+    bottom = min(image.height, ceil((box.top + box.height) * image.height) + stroke)
     # Pillow は線を内側に描き、右端と下端の画素も含む。
     ImageDraw.Draw(image).rounded_rectangle(
-        (
-            floor(box.left * image.width) - stroke,
-            floor(box.top * image.height) - stroke,
-            ceil((box.left + box.width) * image.width) + stroke - 1,
-            ceil((box.top + box.height) * image.height) + stroke - 1,
-        ),
-        radius=stroke,
-        outline="#e8590c",
-        width=stroke,
+        (left, top, right - 1, bottom - 1), radius=stroke, outline="#e8590c", width=stroke
     )
     return _png(image), _png(crop)

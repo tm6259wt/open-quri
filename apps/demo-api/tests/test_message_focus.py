@@ -501,6 +501,24 @@ def test_縦長と回転ページで表示上の左上にある赤い四角を�
         assert enlarged.getpixel((162, 306)) == (255, 0, 0)
 
 
+def test_ページ全体を囲んでも四辺に枠が見える(tmp_path):
+    from io import BytesIO
+
+    from PIL import Image
+    from quri_chat_core.domain.value_objects.message_focus import PageBox
+
+    from src.infrastructure.pdf_file import render_pdf_region
+
+    path = tmp_path / "white.pdf"
+    pdf = Canvas(str(path), pagesize=(200, 400))
+    pdf.showPage()
+    pdf.save()
+    page, _ = render_pdf_region(path, 1, PageBox(0, 0, 1, 1), long_side=1280)
+    with Image.open(BytesIO(page.data)) as framed:
+        middle = [(0, 640), (639, 640), (320, 0), (320, 1279)]
+        assert [framed.getpixel(point) for point in middle] == [(232, 89, 12)] * 4
+
+
 async def test_範囲の画像を作れないなら会話を作らず404(client, ids, agent_app):
     with patch("PIL.Image.Image.save", side_effect=OSError):
         response = await _circle(client, ids["slides.pdf"])
