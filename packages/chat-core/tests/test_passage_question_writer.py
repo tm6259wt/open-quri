@@ -37,11 +37,13 @@ _VIEW = PassageView(
         "Does knowing what was cached change the answer?",
         "left sideで何が変わりますか？",
         "何が変わりますか？なぜですか？",
+        "何が変わるかを考えてください。",
+        "長くすると、同じになるでしょうか。",
         "このページの図では「春は曙。夏は夜」のあとを予測します。何が変わりますか？",
     ],
 )
 def test_閉じた問いや位置や文字にない数と引用を戻す(text):
-    assert question_problems(text, _VIEW)
+    assert question_problems(text, _VIEW, "説明")
 
 
 @pytest.mark.parametrize(
@@ -57,10 +59,18 @@ def test_閉じた問いや位置や文字にない数と引用を戻す(text):
         "図には「今日は、晴れ」とあります。長くすると、何が変わりますか？",
         "図の「Sum」を除くと、何が変わりますか？",
         "この2つを「失敗」とまとめたら、何を見逃しますか？",
+        "長くすると、何が変わるでしょうか。",
+        "長くすると、何が変わりますか",
     ],
 )
 def test_本文にある数と引用を使う開いた問いは通す(text):
-    assert not question_problems(text, _VIEW)
+    assert not question_problems(text, _VIEW, "説明")
+
+
+def test_説明が図から読んだ引用もページの文字にない間は当てにしない():
+    text = "「春は晴。夏は夜」の間を空けると、何が変わりますか？"
+    assert question_problems(text, _VIEW, "図には「春 は 晴 。 夏 は 夜」とあります。")
+    assert not question_problems(text, _VIEW, "説明")
 
 
 @pytest.mark.parametrize("first", ["同じですか？", "どう変わりますか？"])

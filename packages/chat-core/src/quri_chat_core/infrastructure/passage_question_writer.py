@@ -42,15 +42,15 @@ _POSITION = re.compile(
 _NUMBER = re.compile(r"\d+\.\d+|\d{2,}")
 # 「。」を含む引用の途中では、文を切らない
 _SENTENCE = re.compile(r"(?:「[^「」]*」|[^。?])+")
-# 教材に書いてあると言っている文だけを調べる。「これを「失敗」とまとめたら」のような、問いの側の言葉は教材にない
+# 「これを「失敗」とまとめたら」のような、問いの側の言葉は教材にない。教材の言葉だと言っている引用だけを調べる
 _ABOUT_PAGE = re.compile(r"ページ|図|表|式|グラフ")
 _QUOTE = re.compile(r"「([^「」]+)」")
 _KANJI = re.compile(r"[\u4e00-\u9fff]")
 
 
-def question_problems(text: str, view: PassageView) -> list[str]:
+def question_problems(text: str, view: PassageView, explanation: str) -> list[str]:
     """モデルが図から読み取った数と漢字の引用は、ページの文字でも確認できるものに限る。"""
-    text = unicodedata.normalize("NFKC", text).strip()
+    text = re.sub(r"か。?$", "か?", unicodedata.normalize("NFKC", text).strip())
     problems = []
     last = re.split(r"[。!]|\.(?!\d)", text)[-1]
     one_question = text.endswith("?") and text.count("?") == 1
@@ -67,13 +67,15 @@ def question_problems(text: str, view: PassageView) -> list[str]:
             "These numbers are absent from the page texts: " + ", ".join(sorted(missing))
         )
     printed = _letters("".join(page.text for page in view.pages))
+    explained = _letters(explanation)
+    # 手元のモデルは、図の中の漢字をまれに読み違える。説明も同じモデルが図を読んで書いている
     misread = [
         quote
         for sentence in _SENTENCE.findall(text)
-        if _ABOUT_PAGE.search(sentence)
         for quote in _QUOTE.findall(sentence)
-        # 手元のモデルは、図の中の漢字をまれに読み違える
-        if _KANJI.search(quote) and _letters(quote) not in printed
+        if _KANJI.search(quote)
+        and _letters(quote) not in printed
+        and (_ABOUT_PAGE.search(sentence) or _letters(quote) in explained)
     ]
     if misread:
         problems.append(
@@ -209,7 +211,7 @@ class PydanticAIPassageQuestionWriter:
             for left in reversed(range(_MAX_TRIES)):
                 start = time.monotonic()
                 try:
-                    text, problems = await self._draft(task, history, view)
+                    text, problems = await self._draft(task, history, view, explanation)
                 except UnexpectedModelBehavior:
                     # 手元のモデルは、まれに考え続けて上限に達する。同じ頼み方でも、次は返ることが多い
                     if not left:
@@ -232,13 +234,17 @@ class PydanticAIPassageQuestionWriter:
         return decision
 
     async def _draft(
-        self, task: str, history: list[ModelRequest | ModelResponse], view: PassageView
+        self,
+        task: str,
+        history: list[ModelRequest | ModelResponse],
+        view: PassageView,
+        explanation: str,
     ) -> tuple[str | None, list[str]]:
         """問いの案と、見つかった問題を返す。問いにできる例がないときは、案の代わりに None を返す。"""
         draft = await self._ask(task, history, (Question, NoQuestion), "medium")
         if isinstance(draft, NoQuestion):
             return None, [draft.reason]
-        if problems := question_problems(draft.question, view):
+        if problems := question_problems(draft.question, view, explanation):
             return draft.question, problems
         check = await self._ask(
             f"{_CHECK_TASK}\n\n[Question to check]\n{draft.question}",
