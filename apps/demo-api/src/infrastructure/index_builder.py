@@ -1,8 +1,6 @@
 """教材索引（index.sqlite）のビルド処理
 
-manifest.json で記述された教材ディレクトリから index.sqlite を生成する。
-対象はテキスト教材（.txt / .md）のみ。PDF / ipynb の索引化は
-VLM OCR に依存するため未対応。
+manifest.json で指定した教材から index.sqlite を生成する。
 
 ブロック化は matsuolab/quri の pipeline の TextProcessor（句点分割 + トークングルーピング、
 chunk_size=512 / o200k_base）、チャンク化は chunk_text（max_tokens=150 /
@@ -15,6 +13,8 @@ ID は manifest の構造から決定論的に導出する（uuid5）。同じ�
 import json
 import sqlite3
 import uuid
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,10 +23,11 @@ import tiktoken
 from src.infrastructure.chunking import chunk_text
 from src.infrastructure.embeddings import Embedder
 from src.infrastructure.index_db import create_index_schema
+from src.infrastructure.pdf_file import read_pdf_pages
 from src.infrastructure.retrieval.sqlite_retriever import _embedding_to_blob
 
 _UUID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "open-quri/index")
-_TEXT_SUFFIXES = {".txt", ".md"}
+_SUPPORTED_SUFFIXES = {".txt", ".md", ".pdf"}
 _BLOCK_CHUNK_SIZE = 512
 _BLOCK_ENCODING = "o200k_base"
 _EMBED_BATCH_SIZE = 100
@@ -106,11 +107,10 @@ def load_manifest(materials_dir: Path) -> list[MaterialSpec]:
         file_path = materials_dir / spec.file_name
         if not file_path.exists():
             raise ManifestError(f"教材ファイルが見つかりません: {file_path}")
-        if file_path.suffix.lower() not in _TEXT_SUFFIXES:
+        if file_path.suffix.lower() not in _SUPPORTED_SUFFIXES:
             raise ManifestError(
                 f"対応していない教材形式です: {spec.file_name} "
-                f"（対応形式: {', '.join(sorted(_TEXT_SUFFIXES))}。"
-                "PDF / ipynb の索引化は未対応）"
+                f"（対応形式: {', '.join(sorted(_SUPPORTED_SUFFIXES))}）"
             )
     return specs
 
@@ -163,10 +163,7 @@ async def build_index(
     """
     specs = load_manifest(materials_dir)
 
-    if output_path.exists():
-        output_path.unlink()
-    conn = sqlite3.connect(output_path)
-    try:
+    with _new_index(output_path) as conn:
         create_index_schema(conn, embedding_model=embedder.model)
 
         seen_courses: set[str] = set()
@@ -212,16 +209,15 @@ async def build_index(
                 ),
             )
 
-            text = (materials_dir / spec.file_name).read_text(encoding="utf-8")
-            blocks = split_text_into_blocks(text)
+            blocks = _material_blocks(materials_dir / spec.file_name)
 
             pending_chunks: list[tuple[str, int, str]] = []  # (block_id, chunk_idx, chunk_text)
-            for block_number, content in enumerate(blocks, start=1):
+            for block_number, (content, page_number) in enumerate(blocks, start=1):
                 block_id = block_uuid(material_id, block_number)
                 conn.execute(
                     "INSERT INTO blocks (id, material_id, block_number, content, page_number) "
-                    "VALUES (?, ?, ?, ?, NULL)",
-                    (str(block_id), str(material_id), block_number, content),
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (str(block_id), str(material_id), block_number, content, page_number),
                 )
                 block_count += 1
                 for chunk in chunk_text(content):
@@ -244,5 +240,27 @@ async def build_index(
 
         conn.commit()
         return {"materials": len(specs), "blocks": block_count, "chunks": chunk_count}
+
+
+def _material_blocks(path: Path) -> Iterator[tuple[str, int | None]]:
+    if path.suffix.lower() == ".pdf":
+        for number, text in enumerate(read_pdf_pages(path), start=1):
+            for block in split_text_into_blocks(text):
+                yield block, number
+    else:
+        for block in split_text_into_blocks(path.read_text(encoding="utf-8")):
+            yield block, None
+
+
+@contextmanager
+def _new_index(output_path: Path) -> Iterator[sqlite3.Connection]:
+    """作りかけのファイルに書き、最後まで成功したときだけ前の索引と入れ替える"""
+    # 名前を付け替えるだけで入れ替わるように、同じフォルダに作る
+    building = output_path.with_name(f"{output_path.name}.building")
+    building.unlink(missing_ok=True)
+    try:
+        with closing(sqlite3.connect(building)) as conn:
+            yield conn
+        building.replace(output_path)
     finally:
-        conn.close()
+        building.unlink(missing_ok=True)

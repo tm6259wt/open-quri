@@ -60,6 +60,25 @@ To say what reached the AI, compare `request.json` with `system-prompt.txt` and 
 - `answer` is the final text. The screen also shows what the AI wrote between searches.
 - A question that got no answer has no trace. Read `log.txt`.
 
+## Use the public PDF
+
+Use [LRU で何を捨てるか](fixtures/lru.pdf) for public screenshots. The three slides are original material. Page 2 puts the times in a bitmap. Only its caption should appear in search results.
+
+Run these commands from the scripts directory after setup. The index builder uses the embedding provider configured for demo-api.
+
+```bash
+(cd ../../../../apps/demo-api && mkdir -p data && uv run python scripts/build_index.py \
+  --materials-dir ../../.claude/skills/web-app-verification/fixtures --output data/lru.sqlite)
+INDEX_DB_PATH=data/lru.sqlite MATERIALS_DIR=../../.claude/skills/web-app-verification/fixtures ./verify.mjs start --fresh
+./verify.mjs status
+./verify.mjs open-material
+./verify.mjs ask 'LRU ではキャッシュが満杯になったとき何を捨てますか' lru
+```
+
+Expect 「左側: PDF（3 ページ）」. Look for `"page_number": 1` in the citation in `thread.json`. Expand the sources under the answer and click the card marked **p.1**. The preview should show **1 / 3**. Run `./verify.mjs stop` when done.
+
+To rebuild the PDF, install Noto Sans CJK JP and run `node ../fixtures/build.mjs` from the scripts directory. Playwright prints [lru.html](fixtures/lru.html) with Chromium.
+
 ## Another index
 
 Environment variables win over `.env`, so another index or another model needs no edit. Paths start at `apps/demo-api`:
@@ -93,4 +112,4 @@ Its evidence goes away with the worktree. Copy it out first.
 
 ## Reporting
 
-State the commit, the model, the index, and the question. One answer is one sample: the same question can lead to other searches and another answer the next time. This does not cover the cloud backend, sign-in, other AI providers than the one in `.env`, or PDF materials made with the public index builder (see `features.md`). Never describe those as verified.
+State the commit, the model, the index, and the question. One answer is one sample: the same question can lead to other searches and another answer the next time. This does not cover the cloud backend, sign-in, or other AI providers than the one in `.env`. Never describe those as verified.
