@@ -76,6 +76,21 @@ describe('Chat API Handler', () => {
     resetChatState()
   })
   afterAll(() => server.close())
+  it.each([2, 3])('LRU の %i ページを囲むと、2 ページ目だけ C の行を説明する', async (page) => {
+    await completeChat({
+      message: '教えて',
+      thread_id: threadId,
+      focus: {
+        type: 'material_region',
+        material_id: 'llm-2026s-lecture-01-mat-pdf-3',
+        page_number: page,
+        box: { left: 0, top: 0.5, width: 0.6, height: 0.2 },
+      },
+    })
+    const answer = (await getThread(threadId)).messages[1]
+    if (page === 2) expect(answer.content).toContain('5 時間前')
+    else expect(answer.content).toContain('囲んだ所')
+  })
   it.each([
     [1, 204],
     [3, 200],

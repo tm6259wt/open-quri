@@ -241,6 +241,14 @@ function replyToChat(body: ChatRequestBody, previous?: StoredMessage) {
         'E が来たら B を捨てます。p.2 の図では A は 1 分前、B は 20 分前に使いました。D を入れたあとも、最後に使ってから最も時間がたっているのは B です。',
     }
   }
+  if (body.focus?.type === 'material_region') {
+    return {
+      response:
+        body.focus.material_id.endsWith('-mat-pdf-3') && body.focus.page_number === 2
+          ? 'p.2 の「C 5 時間前」は、C を最後に使ったのが 5 時間前という意味です。A は 1 分前、B は 20 分前なので、いちばん長く使っていない C を捨てて D を入れます。'
+          : '囲んだ所を読むときは、まず図の見出しを見て、何を比べているか確かめましょう。次に、囲んだ所と隣の部分の違いを探してみましょう。',
+    }
+  }
   return body.focus
     ? {
         response:

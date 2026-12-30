@@ -1057,6 +1057,116 @@ describe('PdfViewer', () => {
       return { ref, onPageChange }
     }
 
+    async function startDrawing(zoom = 1) {
+      const drawing = { onDraw: vi.fn(), onCancel: vi.fn() }
+      const props = { ...defaultProps, mode: 'full' as const, zoom }
+      const { rerender } = render(<PdfViewer {...props} drawing={drawing} />, { wrapper: Wrapper })
+      await waitForPagesReady(5)
+      const page = document.querySelector<HTMLElement>('[data-page-number="2"]')!
+      const surface = page.querySelector('svg')!
+      expect(surface).toBeInTheDocument()
+      const canvas = document.createElement('canvas')
+      canvas.width = 1600
+      canvas.height = 800
+      page.append(canvas)
+      const drawImage = vi.fn()
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        drawImage,
+      } as unknown as CanvasRenderingContext2D)
+      vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function (
+        this: HTMLCanvasElement
+      ) {
+        return `data:image/png,${this.width}x${this.height}`
+      })
+      const width = parseFloat(page.style.width)
+      const height = width / 2
+      const bounds = new DOMRect(30, -height / 2, width, height)
+      surface.getBoundingClientRect = page.getBoundingClientRect = () => bounds
+      surface.setPointerCapture = vi.fn()
+      const point = (x: number, y: number) => ({
+        clientX: 30 + width * x,
+        clientY: height * (y - 0.5),
+        pointerId: 1,
+        isPrimary: true,
+      })
+      return {
+        drawing,
+        surface,
+        point,
+        drawImage,
+        canvas,
+        page,
+        stop: () => rerender(<PdfViewer {...props} />),
+      }
+    }
+
+    it.each([0.5, 1, 2])(
+      '倍率 %s で半分スクロールした右から左に読む画面でも左端から測って切り抜く',
+      async (zoom) => {
+        const { drawing, surface, point, drawImage, canvas } = await startDrawing(zoom)
+        surface.closest('[data-page-number]')!.setAttribute('dir', 'rtl')
+        fireEvent.pointerDown(surface, point(0.25, 0.75))
+        fireEvent.pointerMove(surface, point(0.5, 0.625))
+        fireEvent.pointerMove(surface, point(0.75, 0.75))
+        fireEvent.pointerMove(surface, point(0.5, 0.875))
+        fireEvent.pointerUp(surface, point(0.25, 0.75))
+        expect(drawing.onDraw).toHaveBeenCalledExactlyOnceWith({
+          pageNumber: 2,
+          box: { left: 0.25, top: 0.625, width: 0.5, height: 0.25 },
+          picture: 'data:image/png,480x120',
+        })
+        expect(drawImage).toHaveBeenCalledWith(canvas, 400, 500, 800, 200, 0, 0, 480, 120)
+      }
+    )
+
+    it('タップと小さな線は無視し、次の線は描き始めたページの端までに収める', async () => {
+      const { surface, point, drawing } = await startDrawing()
+      for (const delta of [0, 0.01]) {
+        fireEvent.pointerDown(surface, point(0.5, 0.5))
+        fireEvent.pointerUp(surface, point(0.5 + delta, 0.5 + delta))
+      }
+      expect(drawing.onDraw).not.toHaveBeenCalled()
+      fireEvent.pointerDown(surface, point(0.25, 0.75))
+      fireEvent.pointerUp(surface, point(-0.2, 1.2))
+      expect(drawing.onDraw).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pageNumber: 2,
+          box: { left: 0, top: 0.75, width: 0.25, height: 0.25 },
+        })
+      )
+    })
+
+    it('囲む間だけ文字選択を止め、Esc で終了を知らせる', async () => {
+      const { surface, page, drawing, stop } = await startDrawing()
+      const container = page.closest<HTMLElement>('.overflow-auto')!
+      expect(container.style.userSelect).toBe('none')
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(drawing.onCancel).toHaveBeenCalledOnce()
+      stop()
+      expect(surface).not.toBeInTheDocument()
+      expect(container.style.userSelect).toBe('')
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(drawing.onCancel).toHaveBeenCalledOnce()
+    })
+
+    it('拡大したページの枠を表示領域の中央に移す', async () => {
+      const box = { left: 0.75, top: 0.5, width: 0.25, height: 0.25 }
+      const { ref } = renderFull({ zoom: 2, mark: { kind: 'region', pageNumber: 2, box } })
+      await waitForPagesReady(5)
+      const page = document.querySelector('[data-page-number="2"]')!
+      const root = page.closest('.overflow-auto')!
+      root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400)
+      page.getBoundingClientRect = () => new DOMRect(0, 900, 1600, 800)
+      expect(page.querySelector('[style*="left: 75%"]')).toHaveStyle({
+        top: '50%',
+        width: '25%',
+        height: '25%',
+      })
+      ref.current!.goToPage(2, { kind: 'region', box })
+      expect(root.scrollLeft).toBe(1000)
+      expect(root.scrollTop).toBe(1200)
+    })
+
     function mockPassageRect(rect: DOMRect) {
       vi.spyOn(document, 'createRange').mockImplementation(() =>
         Object.assign(new Range(), { getBoundingClientRect: () => rect })
@@ -1075,7 +1185,11 @@ describe('PdfViewer', () => {
       mockPassageRect(new DOMRect(350, 290, 100, 20))
       page.insertAdjacentHTML('beforeend', '<div class="textLayer">選択</div>')
       rerender(
-        <PdfViewer {...defaultProps} mode="full" markedPassage={{ pageNumber: 3, text: '選択' }} />
+        <PdfViewer
+          {...defaultProps}
+          mode="full"
+          mark={{ kind: 'passage', pageNumber: 3, text: '選択' }}
+        />
       )
       expect(root.scrollTop).toBe(1000)
       resizeContainer(600)
@@ -1094,7 +1208,7 @@ describe('PdfViewer', () => {
       root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400)
       page.insertAdjacentHTML('beforeend', '<div class="textLayer">選択</div>')
       mockPassageRect(new DOMRect(200, 900, 100, 20))
-      ref.current!.goToPage(3, { text: '選択' })
+      ref.current!.goToPage(3, { kind: 'passage', text: '選択' })
       expect(root.scrollTop).toBe(710)
       ref.current!.goToPage(3, { text: '別の文' })
       expect(scrollIntoViewCalls.map(({ target }) => target)).toEqual([page])

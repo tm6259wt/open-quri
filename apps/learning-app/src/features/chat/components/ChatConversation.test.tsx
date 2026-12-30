@@ -82,7 +82,7 @@ it('囲んだ所についての質問の上に、ページと囲んだ所の札�
   render(
     <ChatConversation
       messages={[{ id: 'q', role: 'user', content: 'これは何ですか？', focus }]}
-      passageNavigation={{ materialId: 'lru', count: 3, jump }}
+      focusNavigation={{ materialId: 'lru', count: 3, jump }}
       inputValue=""
       onInputChange={() => {}}
       onSubmit={() => {}}

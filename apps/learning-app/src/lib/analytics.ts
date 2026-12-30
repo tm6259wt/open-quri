@@ -132,8 +132,9 @@ interface ChatMessageSendParamsNew {
   course_slug?: string
   lecture_slug?: string
   attached_material_count: number
-  /** 教材で文を選んだかだけを記録し、文そのものは送らない。 */
+  /** 質問の対象の種類だけを記録し、文や位置、画像は送らない。 */
   has_passage?: boolean
+  has_region?: boolean
   message_length: number
 }
 
@@ -145,8 +146,9 @@ interface ChatMessageSendParamsExisting {
   course_slug?: string
   lecture_slug?: string
   attached_material_count: number
-  /** 教材で文を選んだかだけを記録し、文そのものは送らない。 */
+  /** 質問の対象の種類だけを記録し、文や位置、画像は送らない。 */
   has_passage?: boolean
+  has_region?: boolean
   message_length: number
 }
 

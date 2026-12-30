@@ -18,6 +18,7 @@ import {
   tracesLog,
 } from './paths.mjs'
 import { identify, stopGroup } from './processes.mjs'
+import { circle } from './circle.mjs'
 
 const requireFromLearningApp = createRequire(
   path.join(repositoryDir, 'apps/learning-app/package.json')
@@ -333,6 +334,7 @@ const commands = {
   },
   'open-material': ({ page }, [name]) => openMaterial(page, name),
   'select-text': ({ page }, [text, number]) => selectText(page, text, number),
+  circle: ({ page }, [coordinates, number]) => circle(page, coordinates, number),
   ask: ({ page }, [question, name = 'ask']) => ask(page, question, name),
   keep: async ({ page }, [name]) => {
     const dir = createEvidence(name)

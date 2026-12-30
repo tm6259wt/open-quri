@@ -1,6 +1,6 @@
 import { Suspense } from 'react'
 import type { Ref } from 'react'
-import type { PassageProps } from './PassageOverlay'
+import type { PageSelectionProps } from './PageOverlay'
 import { PdfViewer } from './PdfViewer'
 import type { PdfViewerHandle } from './PdfViewer'
 import { NotebookViewer } from './NotebookViewer'
@@ -8,7 +8,7 @@ import { NotebookSkeleton } from './NotebookSkeleton'
 import { PdfSkeleton } from './PdfSkeleton'
 import { detectMaterialType } from './detectMaterialType'
 
-export type MaterialFullViewerProps = PassageProps & {
+export type MaterialFullViewerProps = PageSelectionProps & {
   url: string
   /** キャッシュ無効化用の改訂日時（ファイル差し替え時にキャッシュを破棄する） */
   revisedAt?: string
@@ -39,7 +39,8 @@ export function MaterialFullViewer({
   initialPage,
   ref,
   renderPassageAction,
-  markedPassage,
+  mark,
+  drawing,
 }: MaterialFullViewerProps) {
   const materialType = detectMaterialType(url)
 
@@ -64,7 +65,8 @@ export function MaterialFullViewer({
           url={url}
           mode="full"
           renderPassageAction={renderPassageAction}
-          markedPassage={markedPassage}
+          mark={mark}
+          drawing={drawing}
           revisedAt={revisedAt}
           onPageChange={onPageChange}
           onLoadSuccess={onLoadSuccess}

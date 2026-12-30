@@ -6,3 +6,16 @@
 .quri-marked-page .textLayer {
   mix-blend-mode: multiply;
 }
+
+/* 図の明暗にかかわらず線の縁が残るよう、アクセント色の外に背景色を重ねる。 */
+.quri-region-line {
+  stroke: var(--accent, Highlight);
+  filter: drop-shadow(0 0 1px var(--background, Canvas));
+}
+
+.quri-region-frame {
+  border: 3px solid var(--accent, Highlight);
+  box-shadow:
+    0 0 0 1px var(--background, Canvas),
+    inset 0 0 0 1px var(--background, Canvas);
+}

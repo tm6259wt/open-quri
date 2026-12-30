@@ -4,7 +4,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { ExternalLink, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { PassageAskButton, PassageChip } from '@/components/material/passage-ask-button'
+import { PassageAskButton, FocusChip } from '@/components/material/material-focus'
 import { MaterialScreen, type MaterialChatProps } from './material-screen'
 import type { ChatMessageItem } from '@/features/chat'
 import { AnnotationsPanel, type NoteSortOrder, type NoteView } from '@/features/annotations'
@@ -756,10 +756,8 @@ function PassageStory({
           content: 'p.2 の図では、最後に使ったのがいちばん前なのは C です。',
         },
       ]}
-      passageNavigation={{ materialId: 'lru', count: 3, jump: (_, page) => setPage(page) }}
-      inputPrefix={
-        selected && <PassageChip page={3} text={text} onRemove={() => setSelected(false)} />
-      }
+      focusNavigation={{ materialId: 'lru', count: 3, jump: (_, page) => setPage(page) }}
+      inputPrefix={selected && <FocusChip focus={focus} onRemove={() => setSelected(false)} />}
     >
       <div className="mx-auto flex h-full max-w-xl flex-col items-start justify-center gap-3 px-6">
         {page === 3 ? (

@@ -1,4 +1,4 @@
-import type { PagePassage } from '@quri/material-viewer'
+import type { MaterialFullViewerProps } from '@quri/material-viewer'
 import { describe, it, expect, vi, beforeEach, type MockInstance } from 'vitest'
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -78,17 +78,10 @@ vi.mock('@quri/material-viewer', async () => {
     onLoadSuccess,
     initialPage,
     renderPassageAction,
-    markedPassage,
+    mark,
+    drawing,
     ref,
-  }: {
-    url: string
-    onPageChange?: (page: number) => void
-    onLoadSuccess?: (numPages: number) => void
-    renderPassageAction?: (selection: PagePassage) => React.ReactNode
-    markedPassage?: PagePassage | null
-    initialPage?: number
-    ref?: React.Ref<{ goToPage: (page: number) => boolean }>
-  }) => {
+  }: MaterialFullViewerProps) => {
     const [mountInitialPage] = React.useState(initialPage)
     const isNotebook = url.endsWith('.ipynb')
     React.useImperativeHandle(isNotebook ? undefined : ref, () => ({
@@ -110,8 +103,21 @@ vi.mock('@quri/material-viewer', async () => {
       {
         'data-testid': 'pdf-viewer',
         'data-initial-page': String(mountInitialPage),
-        'data-marked': JSON.stringify(markedPassage ?? null),
+        'data-marked': JSON.stringify(mark ?? null),
       },
+      drawing &&
+        React.createElement(
+          'button',
+          {
+            onClick: () =>
+              drawing.onDraw({
+                pageNumber: 2,
+                box: { left: 0.1, top: 0.2, width: 0.3, height: 0.4 },
+                picture: 'data:image/png,cut',
+              }),
+          },
+          '囲む'
+        ),
       renderPassageAction?.({ pageNumber: 3, text: '選択した文', occurrence: 1 }),
       // onLoadSuccess(10) を発火し、親の totalPages を 10 に設定させる
       React.createElement('button', { onClick: () => onLoadSuccess?.(10) }, 'load'),
@@ -994,9 +1000,10 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
   }
 
   /** 空状態の「最近のチャット」から既存スレッドを開いた状態にする */
-  async function openStoredThread(threadDetail: unknown = null) {
+  async function openStoredThread(threadDetail: unknown = null, enabled = false) {
     mockApiGet.mockImplementation((url: string) => {
-      if (url === '/v1/materials/{material_id}') return Promise.resolve(mockResponse(mockMaterial))
+      if (url === '/v1/materials/{material_id}')
+        return Promise.resolve(mockResponse({ ...mockMaterial, passage_help_enabled: enabled }))
       if (url === '/v1/threads')
         return Promise.resolve(
           mockResponse({
@@ -1035,6 +1042,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
   })
 
   function renderWithQuestions() {
+    stubMatchMedia(true)
     mockApiGet.mockImplementation(async (url: string) =>
       mockResponse(
         url === '/v1/materials/{material_id}'
@@ -1044,6 +1052,115 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     )
     renderMaterialPage()
   }
+
+  const region = {
+    type: 'material_region' as const,
+    material_id: mockMaterial.id,
+    page_number: 2,
+    box: { left: 0.1, top: 0.2, width: 0.3, height: 0.4 },
+  }
+
+  it.each([
+    ['ja', '囲んで聞く'],
+    ['en', 'Circle to ask'],
+    ['fr', 'Entourer pour demander'],
+    ['es', 'Rodear para preguntar'],
+    ['hi', 'घेरकर पूछें'],
+    ['ar', 'حدّد بدائرة واسأل'],
+  ])('%s で囲むボタンを読み上げられ、もう一度押すと囲むのをやめる', async (locale, label) => {
+    const original = useLocaleStore.getState().locale
+    try {
+      useLocaleStore.setState({ locale })
+      renderWithQuestions()
+      const pen = await screen.findByRole('button', { name: label })
+      fireEvent.click(pen)
+      expect(screen.getByText('囲む')).toBeVisible()
+      fireEvent.click(pen)
+      expect(screen.queryByText('囲む')).toBeNull()
+    } finally {
+      act(() => useLocaleStore.setState({ locale: original }))
+    }
+  })
+
+  it('囲んだ所と選んだ文はあとから選んだ方だけが残る', async () => {
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('この文を聞く'))
+    fireEvent.click(screen.getByRole('button', { name: '囲んで聞く' }))
+    fireEvent.click(screen.getByText('囲む'))
+    expect(screen.queryByText('選択した文')).toBeNull()
+    expect(screen.getByRole('button', { name: '囲んだ所を外す' })).toBeVisible()
+    fireEvent.click(screen.getByText('この文を聞く'))
+    expect(screen.queryByRole('button', { name: '囲んだ所を外す' })).toBeNull()
+    expect(screen.getByText('選択した文')).toBeVisible()
+  })
+
+  it('履歴の囲んだ所には画像がなく、押すとそのページに枠を付ける', async () => {
+    useChatStore.setState({ threads: new Map() })
+    await openStoredThread(
+      {
+        id: THREAD_ID,
+        messages: [
+          {
+            id: '1',
+            role: 'user',
+            content: '質問',
+            focus: region,
+            citations: [],
+            sent_at: '2026-08-08T00:00:00Z',
+          },
+        ],
+        instructor_questions: [],
+      },
+      true
+    )
+    fireEvent.click(screen.getByText('load'))
+    expect(screen.queryByRole('img', { name: '囲んだ所' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /p\.2.*囲んだ所/ }))
+    expect(viewerHandle.calls.at(-1)).toBe(2)
+    expect(JSON.parse(screen.getByTestId('pdf-viewer').dataset.marked!)).toEqual({
+      kind: 'region',
+      pageNumber: 2,
+      box: region.box,
+    })
+  })
+
+  it('囲んで空のまま送ると、範囲だけを送信して札と引用に切り抜きが残る', async () => {
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('load'))
+    const pen = screen.getByRole('button', { name: '囲んで聞く', pressed: false })
+    fireEvent.click(pen)
+    expect(pen).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('聞きたい所を囲んでください')).toBeVisible()
+    fireEvent.click(screen.getByText('囲む'))
+    expect(pen).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      screen.getByPlaceholderText('何が分からないかを書く（空のままでも送れます）')
+    ).toHaveFocus()
+    expect(screen.getByRole('img', { name: '囲んだ所' })).toHaveAttribute(
+      'src',
+      'data:image/png,cut'
+    )
+    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    expect(chatStream.sent).toHaveBeenCalledWith(
+      '囲んだ所の意味が分からないです。',
+      expect.objectContaining({ focus: region })
+    )
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'chat_message_send',
+      expect.objectContaining({ has_region: true, has_passage: false })
+    )
+    expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toMatch(/data:image|left|width/)
+    act(() =>
+      useChatStore.getState().setMessages('mock-request-token', [
+        { id: '1', role: 'user', content: '質問', timestamp: 1, focus: region },
+        { id: '2', role: 'assistant', content: '答え', timestamp: 2 },
+      ])
+    )
+    expect(screen.getAllByRole('img', { name: '囲んだ所' })).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: '囲んだ所を外す' }))
+    expect(screen.getByRole('button', { name: /p\.2.*囲んだ所/ })).toBeVisible()
+    expect(screen.getAllByRole('img', { name: '囲んだ所' })).toHaveLength(1)
+  })
 
   it('キーボードで問いをオフにしても文を選んで聞けて、説明のあとに問いを頼まない', async () => {
     renderWithQuestions()
@@ -1124,10 +1241,12 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
           )
         )
       }
+      stubMatchMedia(true)
       renderMaterialPage()
       await screen.findByTestId('pdf-viewer')
       expect(screen.queryByRole('button', { name: 'チャットの設定' })).toBeNull()
       expect(screen.queryByText('この文を聞く')).toBeNull()
+      expect(screen.queryByRole('button', { name: '囲んで聞く' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: '送信' }))
       expect(chatStream.sent).not.toHaveBeenCalled()
     }
@@ -1181,7 +1300,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     renderMaterialPage()
     fireEvent.click(await screen.findByText('この文を聞く'))
     const marked = () => JSON.parse(screen.getByTestId('pdf-viewer').dataset.marked!)
-    expect(marked()).toEqual({ pageNumber: 3, text: '選択した文', occurrence: 1 })
+    expect(marked()).toEqual({ kind: 'passage', pageNumber: 3, text: '選択した文', occurrence: 1 })
     fireEvent.click(screen.getByRole('button', { name: '選んだ文を外す' }))
     expect(marked()).toBeNull()
   })
