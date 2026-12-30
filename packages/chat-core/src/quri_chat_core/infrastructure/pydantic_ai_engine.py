@@ -271,6 +271,13 @@ def _build_source_documents(cited_blocks: list[RetrievedBlock]) -> list[SourceDo
     return docs
 
 
+def _thinking(view: FocusView | None) -> ModelSettings | None:
+    """手元のモデルは、長く考えさせないと、図の線や割合の意味を取り違える。文は短く考えれば足りる。"""
+    if view is None:
+        return None
+    return ModelSettings(thinking="medium" if isinstance(view, RegionView) else "low")
+
+
 class PydanticAIChatEngine:
     """Pydantic AI を使用した ChatEngine 実装。
 
@@ -502,7 +509,7 @@ class PydanticAIChatEngine:
         async def _run(view: FocusView | None) -> AgentRunResult[str]:
             return await agent.run(
                 focus_prompt(view, message) if view else message,
-                model_settings=ModelSettings(thinking="low") if view else None,
+                model_settings=_thinking(view),
                 deps=deps,
                 message_history=pydantic_history,
                 usage_limits=self._run_limits,

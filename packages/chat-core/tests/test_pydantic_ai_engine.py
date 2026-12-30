@@ -1775,6 +1775,7 @@ async def test_囲んだ所の画像は今回だけページと拡大の順に�
     from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
 
     prompts = []
+    thinking = []
 
     async def respond(messages, info):
         prompts.extend(
@@ -1782,6 +1783,7 @@ async def test_囲んだ所の画像は今回だけページと拡大の順に�
         )
         assert "orange frame" in info.instructions
         assert "keyword_search" in info.instructions
+        thinking.append(info.model_request_parameters.thinking)
         yield "説明"
 
     region = MaterialRegion(uuid4(), 2, PageBox(0, 0, 0.2, 0.3))
@@ -1795,7 +1797,8 @@ async def test_囲んだ所の画像は今回だけページと拡大の順に�
     history = (
         Message(MessageId(uuid4()), MessageRole.USER, "以前", datetime.now(UTC), focus=region),
     )
-    engine = PydanticAIChatEngine(model=FunctionModel(stream_function=respond))
+    model = FunctionModel(stream_function=respond, profile={"supports_thinking": True})
+    engine = PydanticAIChatEngine(model=model)
     async for _ in engine.stream_response("質問", history, focus_view=view):
         pass
     assert prompts == [
@@ -1807,6 +1810,7 @@ async def test_囲んだ所の画像は今回だけページと拡大の順に�
             "[Student]\n質問",
         ],
     ]
+    assert thinking == ["medium"]
 
 
 async def test_囲んだ所の画像をモデルが拒んだら文字だけでは再送しない():

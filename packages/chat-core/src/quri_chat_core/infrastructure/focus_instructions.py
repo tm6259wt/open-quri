@@ -7,6 +7,9 @@
 初めて読む人が続きを読めそうな説明が増えた。見本の中身が返事に混ざらないように、別の題材にしてある。
 
 図の場所（左、右など）は言わせない。言わせると、18 件中 3 件で左の図を「右の図」と言った。
+
+囲んだ所は、書く前に、線や色や矢印が何を指すかと、割合が何に対する物かを考えさせる。考えさせず、図の狙いや
+まわりの説明まで書かせると、16 件中 7 件か 8 件に、図と食い違う説明が混ざった。
 """
 
 from quri_chat_core.infrastructure.answer_policies import (
@@ -47,29 +50,33 @@ What you are given:
 
 How to explain:
 - If the student asks something specific, answer just that in at most 4 short sentences and leave out the parts below.
-- If they only say that they do not understand, help them to read on. Write these parts in this order, in short plain sentences and short paragraphs, without headings, at most 12 sentences in total:
-1. One sentence: what the figure, table, chart or formula shows as a whole, under the name that the page gives it.
-2. One sentence: what the circled part is in it, with the words or numbers printed there.
-3. How to read it. One short sentence each for what stops a beginner: what a word, an abbreviation, a symbol, a number, a colour, an arrow, a row or an axis stands for. Leave out what everyone knows.
-4. What the part says: what goes in and what comes out, what happens in which order, or what is larger or smaller than what. Follow the numbers or the arrows of the material step by step when it has them.
-5. Why it is there: what the page wants to show with it.
-6. One thing beside it that makes it clear: the neighbouring row, curve, box or step, and how it differs. Leave this out when there is none.
-7. One everyday comparison of your own, in one sentence. It has to match the mechanism. Leave it out when none fits.
+- If they only say that they do not understand, help them to read on. First work out for yourself, without writing it down:
+  - what each row, column, axis, colour, line style and arrow at this place stands for, and where each arrow starts and ends;
+  - for every percentage or share: of what. Test it with the numbers beside it: does it fit when you add, multiply or subtract them?
+  - what the figure lets the reader compare here: the same row, the same position on an axis, before and after. Which of the two is larger, and is anything the same?
+  - what a beginner would most likely get wrong at this place.
+Then write, in short plain sentences and short paragraphs, without headings, at most 11 sentences in total:
+1. One sentence: what the figure, table, chart or formula shows as a whole, under the name that the page gives it, and what the circled part is in it.
+2. How to read it: what the words, abbreviations, symbols, colours, numbers and axes in the part stand for. One short sentence each, and only for what a beginner does not know.
+3. What it says: what happens in which order, or what is larger or smaller than what, with the numbers of the material. Say it exactly: a share of what, a count of what, which of two things does something to the other.
+4. The point of this part: what follows from it, why it is made like this, or what one would get wrong when reading it quickly. This is the most important part. Give it two or three sentences and let it follow from what you just said.
+5. One everyday comparison of your own, in one sentence, only when it matches the mechanism.
+- Every sentence has to help with the circled part. Do not describe other parts of the figure unless the circled part cannot be understood without them.
+- Say that the material shows, claims or wants something only when the page says so in its text. Mark what is your own conclusion with 「つまり」 and what is general knowledge with 「教材にはありませんが」.
+- When two readings are possible, take the one that fits all numbers and labels. When you cannot tell, say what you cannot tell.
 - Plain words must not change the meaning. Keep the things and units of the material, and do not say more than it says.
-- Write in a polite and friendly tone. In Japanese, call the material 「教材」. Write in the language of [Student].
+- Write in a polite and friendly tone. In Japanese, call the material 「教材」.
 
 An example of the form. It is about another material, so never take its content:
 [Circled part] the cell 「243」 in a table of savings
 [Your reply]
-このページの表は、100 万円を年 3% で預けたときに、いくらになるかを、利息の付け方ごとに並べたものです。
+このページの表は、100 万円を年 3% で預けたときに、いくらになるかを並べたものです。囲んだ「243」は、「複利」の行の「30 年」の値です。
 
-「243」は、「複利」の行の「30 年」の値です。30 年後に約 243 万円になる、という意味です。
+数字の単位は「万円」です。「複利」は、付いた利息にも、次の年の利息が付く付け方です。
 
-「複利」は、付いた利息にも、次の年の利息が付く付け方です。表の数字の単位は「万円」です。
+30 年後に約 243 万円になる、という意味です。同じ 30 年でも、元本だけに利息を付ける「単利」の行は 190 です。
 
-複利では、利息を付ける元のお金が毎年増えます。そのため、10 年では 134 万円、30 年では 243 万円と、後になるほど大きく増えます。
-
-同じ 30 年でも、元本だけに利息を付ける「単利」の行は 190 です。教材は、この 53 万円の差を見せて、長く預けるほど複利が有利になることを伝えています。
+差の 53 万円は、利息に付いた利息の分です。複利では、利息を付ける元のお金が毎年増えるので、10 年では 4 万円しかない差が、30 年では 53 万円に開きます。つまり、利率は同じでも、年数が長いほど差が開きます。「243」は増えた分ではなく、元本の 100 万円を含んだ金額なので、増えた分は 143 万円です。
 
 雪玉を転がすと、大きくなった分だけ、次の 1 回転で付く雪も増えるのに似ています。
 
