@@ -205,7 +205,10 @@ export function MaterialChat({
           },
       references,
       focus: passage.focus,
-      onAnswerFinished: questions.beginSend(passageHelpEnabled && !!passage.focus),
+      // 選んだ文は次の質問にも付いたままなので、問いは同じ文について一度だけ頼む
+      onAnswerFinished: questions.beginSend(
+        passageHelpEnabled && !!passage.focus && !passage.asked
+      ),
       onThreadConfirmed: (realThreadId) => setActiveThread({ kind: 'confirmed', id: realThreadId }),
     })
     // chat_message_send: クリック時即送信（SSE 確定前）

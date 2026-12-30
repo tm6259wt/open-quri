@@ -1111,7 +1111,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(chatStream.sent.mock.calls[0][1].focus).toBeUndefined()
   })
 
-  it('説明の問いをキーボードでスキップして開き直せる', async () => {
+  it('説明の問いをキーボードでスキップして開き直せて、同じ文では一度しか出ない', async () => {
     mockApiGet.mockImplementation(async (url: string) =>
       mockResponse(
         url === '/v1/materials/{material_id}'
@@ -1144,6 +1144,13 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     await user.keyboard(' ')
     expect(screen.getByText('何が残る？')).toBeVisible()
     expect(screen.getByRole('button', { name: 'スキップ' })).toHaveFocus()
+
+    // 選んだ文は次の質問にも付いて送られるので、同じ文の問いを何度も出さないようにする
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'B が残る' } })
+    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    const next = chatStream.sent.mock.calls[1][1]
+    expect(next.focus).toEqual(focus)
+    expect(next.onAnswerFinished).toBeUndefined()
   })
   it('空のまま質問できるのは最初だけで、回答後の札は新規チャットで消える', async () => {
     mockApiGet.mockImplementation(async (url: string) =>

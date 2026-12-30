@@ -37,6 +37,8 @@ export function usePassageQuestion(materialId: string, courseSlug: string) {
         })
         if (controller.signal.aborted || !data?.text) return
         useChatStore.getState().setPassageQuestion(threadId, id, data.text)
+        // 履歴から開いた問いは後ろにやりとりがあればたたむが、いま届いた問いは、答えを送っても開いておく
+        choose(id, 'open')
         trackEvent('passage_question_shown', context)
       } catch {
         // 問いがなくても説明を読み続けられるため、通信失敗や中断は表示しない。
@@ -47,12 +49,15 @@ export function usePassageQuestion(materialId: string, courseSlug: string) {
     }
   }
 
+  function choose(id: string, choice: QuestionChoice) {
+    setChoices((prev) => new Map(prev).set(id, choice))
+  }
   const controls: QuestionControls = {
     writing,
     choices,
     choose: (id, choice) => {
       if (choice === 'skipped') trackEvent('passage_question_skipped', context)
-      setChoices((prev) => new Map(prev).set(id, choice))
+      choose(id, choice)
     },
   }
 

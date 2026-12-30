@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TestApiProvider } from '@/test/api-test-utils'
+import { passageQuestion } from '../passageQuestion'
 import { useChatStore } from '../stores/chatStore'
 import { usePassageQuestion } from './usePassageQuestion'
 
@@ -68,6 +69,19 @@ it('配信を終えた説明に問いを付け、次の問いが開いても前�
   expect(useChatStore.getState().threads.get('thread')?.messages[1].passageQuestion).toBe(
     '何が残る？'
   )
+})
+
+it('届いた問いは、続きを送ってもスキップするまで開いておく', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ text: '何が残る？' }))
+  const { result } = setup()
+  await act(async () => {
+    await result.current.beginSend(true)?.('thread', 'a')
+  })
+  const stateWhenLastIs = (id: string) =>
+    passageQuestion({ id: 'a', passageQuestion: '何が残る？' }, id, result.current.controls).kind
+  expect(stateWhenLastIs('b')).toBe('open')
+  act(() => result.current.controls.choose('a', 'skipped'))
+  expect(stateWhenLastIs('b')).toBe('skipped')
 })
 
 it.each([204, 502])('応答が %i のとき進行状況を消し、問いを付けない', async (status) => {
