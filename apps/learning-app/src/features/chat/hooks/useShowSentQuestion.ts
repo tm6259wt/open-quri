@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 
-const MARGIN = 16
+/** 教材の横の会話の上の余白（pt-6）と同じにして、最初の質問を動かさない */
+const MARGIN = 24
 const MOVED_BY_READER = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const
 
 /** 会話の途中を読んだまま送っても、最初の質問と同じように、送った質問を上にして返事を読めるようにする。 */

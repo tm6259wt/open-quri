@@ -48,7 +48,8 @@ afterEach(() => {
 })
 
 const list = () => document.querySelector<HTMLElement>('[data-slot="chat-screen-messages"]')!
-const topOf = (n: number) => n * HEIGHT - 16
+/** 質問の上に、教材の横の会話の上の余白（pt-6）と同じ 24 px を残す */
+const topOf = (n: number) => n * HEIGHT - 24
 
 function open(messages: ChatMessageItem[]) {
   const conversation = (messages: ChatMessageItem[], isLoading = false) => (
