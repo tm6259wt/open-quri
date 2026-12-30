@@ -669,7 +669,8 @@ export function ChatConversation({
   )
 
   const { listRef, showSentQuestion } = useShowSentQuestion(
-    messages.filter((message) => message.role === 'user').length
+    messages.filter((message) => message.role === 'user').length,
+    isLoading
   )
 
   const lastMessage = messages[latestConversationMessageIndex]

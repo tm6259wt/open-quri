@@ -1,70 +1,119 @@
-import { act, render, screen, fireEvent } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ChatConversation } from '../components/ChatConversation'
 import type { ChatMessageItem } from '../types'
 
-const history: ChatMessageItem[] = [
-  { id: 'q1', role: 'user', content: '一つ目の質問' },
-  { id: 'a1', role: 'assistant', content: '長い返事' },
-]
-const next: ChatMessageItem = { id: 'q2', role: 'user', content: '二つ目の質問' }
+const question = (n: number): ChatMessageItem => ({
+  id: `q${n}`,
+  role: 'user',
+  content: `質問${n}`,
+})
+const answer = (n: number): ChatMessageItem => ({
+  id: `a${n}`,
+  role: 'assistant',
+  content: `返事${n}`,
+})
+const HEIGHT = 900
 
-let grow: () => void
+let observers: (() => void)[]
+/** 返事が伸びたり、問いが届いたりして、会話の中身の高さが変わる */
+const grow = () => act(() => observers.forEach((notify) => notify()))
+
 beforeEach(() => {
+  observers = []
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      constructor(callback: () => void) {
-        grow = callback
+      constructor(private notify: () => void) {}
+      observe() {
+        observers.push(this.notify)
       }
-      observe() {}
       disconnect() {
-        grow = () => {}
+        observers = observers.filter((notify) => notify !== this.notify)
       }
     }
   )
+  // jsdom は配置を計算しない。n 番目の質問が、会話の先頭から n × 900 px の所にあることにする
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement
+  ) {
+    const n = /質問(\d)/.exec(this.textContent ?? '')?.[1]
+    const isQuestion = this.dataset.slot === 'chat-question'
+    return new DOMRect(0, isQuestion ? Number(n) * HEIGHT - list().scrollTop : 0, 300, 40)
+  })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
-function conversation(messages: ChatMessageItem[]) {
-  return (
+const list = () => document.querySelector<HTMLElement>('[data-slot="chat-screen-messages"]')!
+const topOf = (n: number) => n * HEIGHT - 16
+
+function open(messages: ChatMessageItem[]) {
+  const conversation = (messages: ChatMessageItem[], isLoading = false) => (
     <ChatConversation
       messages={messages}
+      isLoading={isLoading}
       inputValue="送る文"
       onInputChange={() => {}}
       onSubmit={() => {}}
     />
   )
+  const { rerender } = render(conversation(messages))
+  const show = (messages: ChatMessageItem[], isLoading?: boolean) =>
+    rerender(conversation(messages, isLoading))
+  return {
+    show,
+    /** 本物と同じく、送った記録と質問の追加が 1 回の描画にまとまる */
+    send: (messages: ChatMessageItem[]) =>
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: '送信' }))
+        show(messages, true)
+      }),
+  }
 }
 
-/** jsdom は配置を計算しない。質問の位置を、会話の先頭からの距離で決める */
-function place(id: string, top: number) {
-  const list = document.querySelector<HTMLElement>('[data-slot="chat-screen-messages"]')!
-  const question = screen.getByText(id).closest<HTMLElement>('[data-slot="chat-question"]')!
-  question.getBoundingClientRect = () => new DOMRect(0, top - list.scrollTop, 300, 40)
-  return list
-}
-
-it('会話の上を読んだまま送っても、送った質問が画面の上に来て、返事が伸びても上に留まる', () => {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 900))
-  const { rerender } = render(conversation(history))
-  fireEvent.click(screen.getByRole('button', { name: '送信' }))
-  rerender(conversation([...history, next]))
-  const list = place('二つ目の質問', 900)
-  list.getBoundingClientRect = () => new DOMRect(0, 0, 300, 600)
-  act(() => grow())
-  expect(list.scrollTop).toBe(900 - 16)
-
-  list.scrollTop = 300
-  fireEvent.wheel(list)
-  act(() => grow())
-  expect(list.scrollTop).toBe(300)
+it('会話の上を読んだまま送っても、送った質問が画面の上に来て、返事が伸びても留まる', () => {
+  const chat = open([question(1), answer(1)])
+  chat.send([question(1), answer(1), question(2)])
+  expect(list().scrollTop).toBe(topOf(2))
+  grow()
+  expect(list().scrollTop).toBe(topOf(2))
 })
 
-it('会話を開いただけのときや、返事だけが届いたときは画面を動かさない', () => {
-  const { rerender } = render(conversation(history))
-  const list = document.querySelector<HTMLElement>('[data-slot="chat-screen-messages"]')!
-  list.scrollTop = 120
-  rerender(conversation([...history, next, { id: 'a2', role: 'assistant', content: '返事' }]))
-  expect(list.scrollTop).toBe(120)
+it('返事の途中で自分で動かしたらその所に留まり、次に送った質問はまた見せる', () => {
+  const chat = open([question(1), answer(1)])
+  const second = [question(1), answer(1), question(2)]
+  chat.send(second)
+  list().scrollTop = 300
+  fireEvent.wheel(list())
+  grow()
+  expect(list().scrollTop).toBe(300)
+
+  chat.show([...second, answer(2)])
+  chat.send([...second, answer(2), question(3)])
+  expect(list().scrollTop).toBe(topOf(3))
+})
+
+it('返事が終わった後は、問いが届いても動かさない', () => {
+  const chat = open([question(1), answer(1)])
+  const second = [question(1), answer(1), question(2)]
+  chat.send(second)
+  chat.show([...second, answer(2)])
+  list().scrollTop = 500
+  grow()
+  expect(list().scrollTop).toBe(500)
+})
+
+it('会話を開いたときと、質問の版を切り替えたときは動かさない', () => {
+  const chat = open([question(1), answer(1)])
+  const second = [question(1), answer(1), question(2)]
+  chat.send(second)
+  chat.show([...second, answer(2)])
+  list().scrollTop = 0
+  chat.show([question(1), answer(1)])
+  chat.show([...second, answer(2)])
+  grow()
+  expect(list().scrollTop).toBe(0)
 })
