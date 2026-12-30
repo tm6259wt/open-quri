@@ -2,9 +2,30 @@ import type { ComponentProps } from 'react'
 import { render, screen, act, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { LocaleProvider } from '@/app/LocaleProvider'
+import { useLocaleStore } from '@/stores/localeStore'
 import { ChatConversation } from '@/features/chat'
 import { stubMatchMedia } from '@/test/matchMedia'
 import { MaterialChatPanel, MaterialScreen } from './material-screen'
+
+it('アラビア語の画面でも、メモタブのないチャットの設定から問いをオフにできる', async () => {
+  const locale = useLocaleStore.getState().locale
+  useLocaleStore.setState({ locale: 'ar' })
+  try {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <LocaleProvider>
+        <MaterialChatPanel questionSetting={{ enabled: true, onChange }} />
+      </LocaleProvider>
+    )
+    await user.click(screen.getByRole('button', { name: 'إعدادات الدردشة' }))
+    await user.click(screen.getByRole('switch', { name: 'اطرح سؤالًا بعد الشرح', checked: true }))
+    expect(onChange).toHaveBeenCalledWith(false)
+  } finally {
+    act(() => useLocaleStore.setState({ locale }))
+  }
+})
 
 describe('MaterialChatPanel close button', () => {
   it('閉じるボタンはパネルを畳むアイコン（PanelRightClose）で描画され、戻る/進むに見える裸のシェブロンは使わない', () => {

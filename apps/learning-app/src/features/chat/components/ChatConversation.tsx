@@ -55,6 +55,8 @@ import type {
   ChatInstructorQuestionDetailConfig,
   ChatMessageItem,
 } from '../types'
+import { passageQuestion, type QuestionControls } from '../passageQuestion'
+import { PassageQuestionCard } from './passage-question-card'
 import { isSameFocus } from '../messageView'
 import type { MessageFocus, StreamingState, ToolStep, TraceStepItem } from '../stores/chatStore'
 
@@ -78,6 +80,7 @@ export type ScopeCourse = {
 export type ChatConversationProps = {
   /** メッセージ一覧 */
   messages: ChatMessageItem[]
+  passageQuestions?: QuestionControls
   /** 開いている教材の引用と回答中のページ番号から PDF に移動する。 */
   passageNavigation?: {
     materialId: string
@@ -641,6 +644,7 @@ export function ChatConversation({
   emptyMessage,
   inputRef,
   passageNavigation,
+  passageQuestions,
   onFeedback,
   pendingFeedbackMessageIds,
   streamingStatus,
@@ -655,7 +659,7 @@ export function ChatConversation({
   instructorQuestionDetail,
 }: ChatConversationProps) {
   const t = useTranslation()
-  const inputPlaceholder = placeholder ?? t('chat_input_placeholder')
+
   const hasMessages = messages.length > 0
   const containerRef = useRef<HTMLDivElement>(null)
   const instructorQuestionDetailTriggerRef = useRef<HTMLButtonElement>(null)
@@ -664,8 +668,15 @@ export function ChatConversation({
     -1
   )
 
-  // 回答を受け取り終える前にアプリが終了すると、質問だけが保存されて会話の最後に残る
   const lastMessage = messages[latestConversationMessageIndex]
+  const inputPlaceholder =
+    passageQuestions &&
+    lastMessage &&
+    passageQuestion(lastMessage, lastMessage.id, passageQuestions).kind === 'open' &&
+    !emptyMessage
+      ? t('material_example_placeholder')
+      : (placeholder ?? t('chat_input_placeholder'))
+  // 回答を受け取り終える前にアプリが終了すると、質問だけが保存されて会話の最後に残る
   const isAnswerInterrupted =
     !isLoading &&
     !error &&
@@ -853,6 +864,17 @@ export function ChatConversation({
                                 )}
                               </ChatMessageActions>
                             )}
+                            <PassageQuestionCard
+                              state={passageQuestion(
+                                msg,
+                                passageQuestions ? lastMessage?.id : msg.id,
+                                passageQuestions
+                              )}
+                              onChoose={
+                                passageQuestions &&
+                                ((choice) => passageQuestions.choose(msg.id, choice))
+                              }
+                            />
                             {coachmark && (
                               <InstructorQuestionCoachmark onDismiss={coachmark.onDismiss} />
                             )}

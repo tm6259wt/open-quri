@@ -76,6 +76,78 @@ describe('Chat API Handler', () => {
     resetChatState()
   })
   afterAll(() => server.close())
+  it.each([
+    [1, 204],
+    [3, 200],
+  ])(
+    '教材の %i ページの問いを返すときだけ履歴に残す',
+    async (page, status) => {
+      await completeChat({
+        message: '教えて',
+        thread_id: threadId,
+        focus: {
+          type: 'material_passage',
+          material_id: 'lru',
+          page_number: page,
+          text: 'キャッシュ',
+        },
+      })
+      const id = (await getThread(threadId)).messages[1].id
+      const response = await fetch('/v1/messages/' + id + '/passage-question', { method: 'POST' })
+      expect(response.status).toBe(status)
+      const stored = (await getThread(threadId)).messages[1].passage_question
+      if (status === 200) {
+        expect(stored).toEqual(await response.json())
+        expect(stored?.text).toContain('E')
+        await completeChat({ thread_id: threadId, message: 'B ですか？' })
+        expect((await getThread(threadId)).messages[3].content).toContain('B を捨てます')
+        await completeChat({
+          thread_id: threadId,
+          message: 'トークンって何ですか？',
+          parent: {
+            type: 'sequence',
+            sequence_id: (await getThread(threadId)).messages[1].sequence_id,
+          },
+        })
+        expect((await getThread(threadId)).messages[3].content).toContain('トークン')
+      } else expect(stored).toBeUndefined()
+    },
+    10000
+  )
+
+  it('問いを作っている間に次の質問が続いたら、本物のサーバーと同じように問いを残さない', async () => {
+    const focus = {
+      type: 'material_passage' as const,
+      material_id: 'lru',
+      page_number: 3,
+      text: 'キャッシュ',
+    }
+    await completeChat({ message: '教えて', thread_id: threadId, focus })
+    const id = (await getThread(threadId)).messages[1].id
+    const [response] = await Promise.all([
+      fetch('/v1/messages/' + id + '/passage-question', { method: 'POST' }),
+      completeChat({ message: 'トークンって何ですか？', thread_id: threadId, focus }),
+    ])
+    expect(response.status).toBe(204)
+    expect((await getThread(threadId)).messages[1].passage_question).toBeUndefined()
+  }, 10000)
+
+  it('問いを作っている間に別の会話へ質問が届いても、問いを残す', async () => {
+    const focus = {
+      type: 'material_passage' as const,
+      material_id: 'lru',
+      page_number: 3,
+      text: 'キャッシュ',
+    }
+    await completeChat({ message: '教えて', thread_id: threadId, focus })
+    const id = (await getThread(threadId)).messages[1].id
+    const [response] = await Promise.all([
+      fetch('/v1/messages/' + id + '/passage-question', { method: 'POST' }),
+      completeChat({ message: 'トークンって何ですか？' }),
+    ])
+    expect(response.status).toBe(200)
+    expect((await getThread(threadId)).messages[1].passage_question).toEqual(await response.json())
+  }, 10000)
 
   it('複合更新の検証に失敗したらどのフィールドも変更しない', async () => {
     await createThread()

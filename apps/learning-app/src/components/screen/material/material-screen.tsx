@@ -1,9 +1,11 @@
-import { useCallback, useState, useRef, type ReactNode } from 'react'
-import { Download, History, PanelRightClose, Plus } from 'lucide-react'
+import { useCallback, useId, useState, useRef, type ReactNode } from 'react'
+import { Download, History, PanelRightClose, Plus, Settings2 } from 'lucide-react'
+import { Switch } from '@quri/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quri/ui/tabs'
 import { ImmersiveLayout } from '@/components/layout/ImmersiveLayout'
 import { PageCount } from '@/components/material/page-count'
 import { ChatPanel, ChatPanelHeader } from '@/components/ui/chat'
+import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   ChatConversation,
@@ -31,6 +33,7 @@ export type MaterialChatProps = Partial<
     | 'emptyMessage'
     | 'inputPrefix'
     | 'passageNavigation'
+    | 'passageQuestions'
     | 'onCitationClick'
     | 'onFeedback'
     | 'pendingFeedbackMessageIds'
@@ -38,7 +41,7 @@ export type MaterialChatProps = Partial<
     | 'instructorQuestion'
     | 'instructorQuestionDetail'
   >
->
+> & { questionSetting?: { enabled: boolean; onChange: (enabled: boolean) => void } }
 
 export type MaterialScreenProps = MaterialChatProps & {
   /** 新たに文を選んだときにチャットへ切り替え、入力欄へフォーカスする。 */
@@ -102,14 +105,18 @@ const noop = () => {}
 
 type MaterialChatHeaderActionsProps = Pick<
   MaterialChatPanelProps,
-  'onNewChat' | 'allChats' | 'onChatClick' | 'onRenameChat'
+  'questionSetting' | 'onNewChat' | 'allChats' | 'onChatClick' | 'onRenameChat'
 >
 
-const hasChatHeaderActions = ({ allChats = [], onNewChat }: MaterialChatHeaderActionsProps) =>
-  allChats.length > 0 || onNewChat != null
+const hasChatHeaderActions = ({
+  allChats = [],
+  onNewChat,
+  questionSetting,
+}: MaterialChatHeaderActionsProps) =>
+  allChats.length > 0 || onNewChat != null || questionSetting != null
 
-/** チャット履歴と新規チャットのボタン */
 function MaterialChatHeaderActions({
+  questionSetting,
   onNewChat,
   allChats = [],
   onChatClick,
@@ -118,8 +125,9 @@ function MaterialChatHeaderActions({
   const t = useTranslation()
   const [historyOpen, setHistoryOpen] = useState(false)
   const historyEditingRef = useRef(false)
+  const switchId = useId()
 
-  if (!hasChatHeaderActions({ allChats, onNewChat })) return null
+  if (!hasChatHeaderActions({ allChats, onNewChat, questionSetting })) return null
   return (
     <span className="inline-flex items-center rounded-full border border-border glass px-1">
       {allChats.length > 0 && (
@@ -161,6 +169,28 @@ function MaterialChatHeaderActions({
           <Plus className="size-4" />
         </button>
       )}
+      {questionSetting && (
+        <Popover>
+          <PopoverTrigger
+            className="p-2 text-secondary-foreground transition-colors hover:text-foreground tap-target"
+            aria-label={t('material_chat_settings')}
+          >
+            <Settings2 className="size-4" />
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            collisionPadding={8}
+            className="flex w-auto items-center gap-4"
+          >
+            <Label htmlFor={switchId}>{t('material_example_enabled')}</Label>
+            <Switch
+              id={switchId}
+              checked={questionSetting.enabled}
+              onCheckedChange={questionSetting.onChange}
+            />
+          </PopoverContent>
+        </Popover>
+      )}
     </span>
   )
 }
@@ -182,6 +212,7 @@ function SidePanelCloseButton({
 
 /** 教材ページのサイドバーに出すチャット。教材固有のヘッダーと空状態を共通チャットへ足す */
 export function MaterialChatPanel({
+  questionSetting,
   onNewChat,
   onClose,
   chats = [],
@@ -216,6 +247,7 @@ export function MaterialChatPanel({
       {!hideHeader && (
         <ChatPanelHeader>
           <MaterialChatHeaderActions
+            questionSetting={questionSetting}
             onNewChat={onNewChat}
             allChats={allChats}
             onChatClick={onChatClick}
@@ -306,6 +338,7 @@ function MaterialSidePanel({
         {hasChatHeaderActions(chatPanelProps) && (
           <ChatPanelHeader className="justify-end">
             <MaterialChatHeaderActions
+              questionSetting={chatPanelProps.questionSetting}
               onNewChat={chatPanelProps.onNewChat}
               allChats={chatPanelProps.allChats}
               onChatClick={chatPanelProps.onChatClick}

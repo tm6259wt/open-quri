@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { serverMessageToStore } from './lib/server-mappers'
 import { toChatMessageItemFromStore, toChatMessageItemFromServer } from './messageView'
 import type { ChatMessage as StoreChatMessage } from './stores/chatStore'
 
@@ -201,4 +202,21 @@ describe('toChatMessageItemFromServer', () => {
       siblingSequenceIds: ['seq-1a', 'seq-2'],
     })
   })
+})
+
+it('会話を開いた直後もストアに復元した後も説明に問いが付く', () => {
+  const message = {
+    id: 'a',
+    role: 'assistant' as const,
+    content: '説明',
+    feedback: null,
+    citations: [],
+    references: [],
+    sent_at: '2026-08-07T00:00:00Z',
+    passage_question: { text: '何が残る？' },
+  }
+  expect(toChatMessageItemFromServer(message).passageQuestion).toBe('何が残る？')
+  expect(toChatMessageItemFromStore(serverMessageToStore(message)).passageQuestion).toBe(
+    '何が残る？'
+  )
 })

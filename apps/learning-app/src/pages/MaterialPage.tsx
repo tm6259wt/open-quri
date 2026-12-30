@@ -208,6 +208,7 @@ function MaterialContent({ courseSlug, materialId }: { courseSlug: string; mater
     >
       {(viewer) => (
         <MaterialChat
+          passageHelpEnabled={material.passage_help_enabled === true}
           materialId={materialId}
           courseSlug={courseSlug}
           lectureSlug={material.lecture_slug}

@@ -77,6 +77,7 @@ export function serverMessageToStore(m: ServerChatMessage): ChatMessage {
     role: m.role,
     content: m.content,
     timestamp: new Date(m.sent_at).getTime(),
+    ...(m.passage_question && { passageQuestion: m.passage_question.text }),
     feedback: m.feedback,
     sequenceId: m.sequence_id,
     parentSequenceId: m.parent_sequence_id,

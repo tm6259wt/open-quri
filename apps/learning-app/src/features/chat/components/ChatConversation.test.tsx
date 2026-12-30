@@ -54,3 +54,19 @@ describe('ChatConversation の回答コピーボタン', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 })
+
+it('チャットでは以前の問いも本文だけを表示する', () => {
+  render(
+    <ChatConversation
+      messages={[
+        { id: 'a', role: 'assistant', content: '説明', passageQuestion: '何が残る？' },
+        ...messages,
+      ]}
+      inputValue=""
+      onInputChange={() => {}}
+      onSubmit={() => {}}
+    />
+  )
+  expect(screen.getByText('何が残る？')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /スキップ|もう一度見る/ })).toBeNull()
+})
