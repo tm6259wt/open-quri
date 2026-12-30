@@ -28,18 +28,20 @@ export function PassageAskButton({ text, onAsk }: { text: string; onAsk: () => v
 export function CircleButton({ drawing, onToggle }: { drawing: boolean; onToggle: () => void }) {
   const t = useTranslation()
   return (
-    <Button
-      type="button"
-      variant={drawing ? 'accent' : 'secondary'}
-      size="sm"
-      className="tap-target-y max-sm:tap-target"
-      aria-pressed={drawing}
-      aria-label={t('material_region_ask')}
-      onClick={onToggle}
-    >
-      <PenLine />
-      <span className="hidden sm:inline">{t('material_region_ask')}</span>
-    </Button>
+    <span className="inline-flex rounded-full border border-border glass">
+      <Button
+        type="button"
+        variant={drawing ? 'accent' : 'ghost'}
+        size="sm"
+        className="tap-target-y max-sm:tap-target"
+        aria-pressed={drawing}
+        aria-label={t('material_region_ask')}
+        onClick={onToggle}
+      >
+        <PenLine />
+        <span className="hidden sm:inline">{t('material_region_ask')}</span>
+      </Button>
+    </span>
   )
 }
 
