@@ -123,18 +123,16 @@ def create_app(
     thread_repo = SqliteThreadRepository(chat_conn)
     trace_log = build_trace_log(settings)
 
-    # エンジン構築（テスト時は注入されたエンジンを使用）
-    if chat_engine is None or (settings.passage_help_enabled and passage_question_writer is None):
-        if llm_provider is None:
-            llm_provider = create_llm_provider(settings)
-        model = llm_provider.create_chat_model(settings.answer_agent_model_name)
-        if settings.passage_help_enabled and passage_question_writer is None:
-            passage_question_writer = PydanticAIPassageQuestionWriter(
-                model, trace_sink=trace_log.receive_question if trace_log else None
-            )
+    if llm_provider is None:
+        llm_provider = create_llm_provider(settings)
+    model = llm_provider.create_chat_model(settings.answer_agent_model_name)
+    if passage_question_writer is None:
+        passage_question_writer = PydanticAIPassageQuestionWriter(
+            model, trace_sink=trace_log.receive_question if trace_log else None
+        )
 
+    # エンジン構築（テスト時は注入されたエンジンを使用）
     if chat_engine is None:
-        assert llm_provider is not None
         embedder = llm_provider.create_embedder()
         # IndexEmbeddingModelMismatchError を伝播（違うモデルの埋め込みでは検索が的外れになる）
         ensure_index_embedding_model(_index_conn, embedder.model)
@@ -224,7 +222,7 @@ def create_app(
             passage_question_writer,
             trace_log.complete_question if trace_log else None,
         )
-        if settings.passage_help_enabled and passage_question_writer is not None
+        if settings.passage_help_enabled
         else None
     )
     app.state.catalog_service = catalog_service
