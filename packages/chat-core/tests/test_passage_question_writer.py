@@ -14,7 +14,9 @@ from quri_chat_core.infrastructure.passage_question_writer import (
     question_problems,
 )
 
-_VIEW = PassageView(MaterialPassage(uuid4(), 1, "選んだ文"), "教材", (PageText(1, "値は12と0.5"),))
+_VIEW = PassageView(
+    MaterialPassage(uuid4(), 1, "選んだ文"), "教材", (PageText(1, "値は12と0.5\n今日 は 晴れ"),)
+)
 
 
 @pytest.mark.parametrize(
@@ -35,9 +37,10 @@ _VIEW = PassageView(MaterialPassage(uuid4(), 1, "選んだ文"), "教材", (Page
         "Does knowing what was cached change the answer?",
         "left sideで何が変わりますか？",
         "何が変わりますか？なぜですか？",
+        "このページの図では「春は曙。夏は夜」のあとを予測します。何が変わりますか？",
     ],
 )
-def test_閉じた問いや位置や文字にない数を戻す(text):
+def test_閉じた問いや位置や文字にない数と引用を戻す(text):
     assert question_problems(text, _VIEW)
 
 
@@ -51,9 +54,12 @@ def test_閉じた問いや位置や文字にない数を戻す(text):
         "What would happen?",
         "What changes at 0.5?",
         "What is the right answer?",
+        "図には「今日は、晴れ」とあります。長くすると、何が変わりますか？",
+        "図の「Sum」を除くと、何が変わりますか？",
+        "この2つを「失敗」とまとめたら、何を見逃しますか？",
     ],
 )
-def test_本文にある数を使う開いた問いは通す(text):
+def test_本文にある数と引用を使う開いた問いは通す(text):
     assert not question_problems(text, _VIEW)
 
 
@@ -88,7 +94,10 @@ def _model(replies, calls):
         assert info.model_settings["max_tokens"] > 0
         assert "質問" in str(messages[0]) and "説明" in str(messages[1])
         calls.append(messages[-1].parts[0].content)
-        kind, args = replies.pop(0)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        kind, args = reply
         tool = next(tool for tool in info.output_tools if tool.name.endswith(kind))
         return ModelResponse(parts=[ToolCallPart(tool.name, args)])
 
@@ -123,8 +132,19 @@ async def test_二回作り直しても指摘が残れば出さない():
     assert not replies
 
 
+async def test_モデルが返せない回があれば作り直す():
+    failure = UnexpectedModelBehavior("token limit")
+    question = {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}
+    replies = [failure, ("Question", question), ("Fine", {})]
+    writer = PydanticAIPassageQuestionWriter(_model(replies, []))
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
+    writer = PydanticAIPassageQuestionWriter(_model([failure] * 3, []))
+    with pytest.raises(UnexpectedModelBehavior):
+        await writer.write(view=_VIEW, question="質問", explanation="説明")
+
+
 async def test_空白だけの出力を問いなしの判断にしない():
-    replies = [("Question", {"question": "   ", "main_point": "要点", "answer": "下書き"})] * 3
+    replies = [("Question", {"question": "   ", "main_point": "要点", "answer": "下書き"})] * 9
     writer = PydanticAIPassageQuestionWriter(_model(replies, []))
     with pytest.raises(UnexpectedModelBehavior):
         await writer.write(view=_VIEW, question="質問", explanation="説明")

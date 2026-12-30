@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, ModelRetry
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
@@ -39,10 +40,16 @@ _POSITION = re.compile(
 )
 # 「1 つ目」「3 つのうち」のような 1 桁の数は、教材の値ではなく数え方のことが多いので、調べない
 _NUMBER = re.compile(r"\d+\.\d+|\d{2,}")
+# 「。」を含む引用の途中では、文を切らない
+_SENTENCE = re.compile(r"(?:「[^「」]*」|[^。?])+")
+# 教材に書いてあると言っている文だけを調べる。「これを「失敗」とまとめたら」のような、問いの側の言葉は教材にない
+_ABOUT_PAGE = re.compile(r"ページ|図|表|式|グラフ")
+_QUOTE = re.compile(r"「([^「」]+)」")
+_KANJI = re.compile(r"[\u4e00-\u9fff]")
 
 
 def question_problems(text: str, view: PassageView) -> list[str]:
-    """モデルが図から読み取った数は、ページの文字でも確認できるものに限る。"""
+    """モデルが図から読み取った数と漢字の引用は、ページの文字でも確認できるものに限る。"""
     text = unicodedata.normalize("NFKC", text).strip()
     problems = []
     last = re.split(r"[。!]|\.(?!\d)", text)[-1]
@@ -59,7 +66,26 @@ def question_problems(text: str, view: PassageView) -> list[str]:
         problems.append(
             "These numbers are absent from the page texts: " + ", ".join(sorted(missing))
         )
+    printed = _letters("".join(page.text for page in view.pages))
+    misread = [
+        quote
+        for sentence in _SENTENCE.findall(text)
+        if _ABOUT_PAGE.search(sentence)
+        for quote in _QUOTE.findall(sentence)
+        # 手元のモデルは、図の中の漢字をまれに読み違える
+        if _KANJI.search(quote) and _letters(quote) not in printed
+    ]
+    if misread:
+        problems.append(
+            "These words are absent from the page texts, so you may have misread them in the "
+            "picture: " + ", ".join(misread) + ". Name the figure and let the student read them."
+        )
     return problems
+
+
+def _letters(text: str) -> str:
+    """空白と記号のちがいで、同じ言葉を別の物と見なさないようにする。"""
+    return re.sub(r"[\W_]", "", unicodedata.normalize("NFKC", text)).lower()
 
 
 _INSTRUCTIONS = """You are Quri, a study companion inside a reading app. The student reads the material on one side of the screen and talks to you on the other. They selected a passage that they did not understand, and you explained it.
@@ -180,26 +206,17 @@ class PydanticAIPassageQuestionWriter:
         attempts: list[QuestionAttempt] = []
         decision = None
         async with asyncio.timeout(_BUDGET_SECONDS):
-            for _ in range(_MAX_TRIES):
+            for left in reversed(range(_MAX_TRIES)):
                 start = time.monotonic()
-                draft = await self._ask(task, history, (Question, NoQuestion), "medium")
-                if isinstance(draft, NoQuestion):
-                    attempts.append(
-                        QuestionAttempt(None, (draft.reason,), time.monotonic() - start)
-                    )
-                    break
-                text = draft.question
-                problems = question_problems(text, view)
-                if not problems:
-                    check = await self._ask(
-                        f"{_CHECK_TASK}\n\n[Question to check]\n{text}",
-                        history,
-                        (Fine, Problems),
-                        "low",
-                    )
-                    problems = check.problems if isinstance(check, Problems) else []
+                try:
+                    text, problems = await self._draft(task, history, view)
+                except UnexpectedModelBehavior:
+                    # 手元のモデルは、まれに考え続けて上限に達する。同じ頼み方でも、次は返ることが多い
+                    if not left:
+                        raise
+                    continue
                 attempts.append(QuestionAttempt(text, tuple(problems), time.monotonic() - start))
-                if not problems:
+                if text is None or not problems:
                     decision = text
                     break
                 task = (
@@ -213,6 +230,23 @@ class PydanticAIPassageQuestionWriter:
         if self._trace_sink:
             self._trace_sink(QuestionTrace(self._model.model_name, tuple(attempts)))
         return decision
+
+    async def _draft(
+        self, task: str, history: list[ModelRequest | ModelResponse], view: PassageView
+    ) -> tuple[str | None, list[str]]:
+        """問いの案と、見つかった問題を返す。問いにできる例がないときは、案の代わりに None を返す。"""
+        draft = await self._ask(task, history, (Question, NoQuestion), "medium")
+        if isinstance(draft, NoQuestion):
+            return None, [draft.reason]
+        if problems := question_problems(draft.question, view):
+            return draft.question, problems
+        check = await self._ask(
+            f"{_CHECK_TASK}\n\n[Question to check]\n{draft.question}",
+            history,
+            (Fine, Problems),
+            "low",
+        )
+        return draft.question, check.problems if isinstance(check, Problems) else []
 
     async def _ask(
         self,
