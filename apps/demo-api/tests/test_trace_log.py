@@ -14,7 +14,7 @@ from quri_chat_core.application.chat_engine_event import TextDelta
 from quri_chat_core.application.chat_stream_event import StreamCompleted, ThreadConfirmed
 from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
-from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+from quri_chat_core.domain.value_objects.passage_view import PagePicture, PageText, PassageView
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.domain.value_objects.user_id import UserId
@@ -336,7 +336,24 @@ def test_選んだ文と渡したページ番号を残し本文は書き出さ�
         "page_number": 3,
         "text": "選んだ文",
         "given_pages": [2, 3],
+        "picture": None,
     }
     text = format_trace_text(record)
     assert "p.3" in text and "選んだ文" in text
     assert "本文" not in text
+
+
+def test_画像は大きさだけを記録する() -> None:
+    record = _record(
+        passage=PassageView(
+            MaterialPassage(uuid4(), 3, "選んだ文"),
+            "教材",
+            (PageText(3, "本文"),),
+            PagePicture(b"private", "image/png", 1280, 720),
+        )
+    )
+    data = format_trace_json(record, thread_id=THREAD_ID, sequence_id=SEQUENCE_ID, index=INDEX)
+    assert data["passage"]["picture"] == {"width": 1280, "height": 720, "bytes": 7}
+    text = format_trace_text(record)
+    assert "1280×720" in text and "7 bytes" in text
+    assert "private" not in text

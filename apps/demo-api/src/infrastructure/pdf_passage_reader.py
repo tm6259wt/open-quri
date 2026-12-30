@@ -6,16 +6,18 @@ import sqlite3
 from pathlib import Path
 
 from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
-from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+from quri_chat_core.domain.value_objects.passage_view import PagePicture, PageText, PassageView
 
 from src.application.passages import PassageNotFoundError
-from src.infrastructure.pdf_file import PdfReadError, read_pdf_pages
+from src.infrastructure.pdf_file import PdfReadError, read_pdf_pages, render_pdf_page
 
 logger = logging.getLogger(__name__)
 
 # 文の「それ」や「同様の流れ」が指す物は、前のページにあることが多い
 _PAGES_BEFORE = 2
 _PAGES_AFTER = 1
+# 960 px では小さい値を 6 件中 1 件読み違え、1280 px を超えると返事が遅くなった
+_EXPLANATION_LONG_SIDE = 1280
 
 
 class PdfPassageReader:
@@ -49,4 +51,19 @@ class PdfPassageReader:
         if first + len(texts) <= passage.page_number:
             raise PassageNotFoundError
         pages = tuple(PageText(number, text) for number, text in enumerate(texts, first))
-        return PassageView(passage, row["title"], pages)
+        picture = _picture(path, passage.page_number)
+        return PassageView(passage, row["title"], pages, picture)
+
+
+def _picture(path: Path, page_number: int) -> PagePicture | None:
+    """図が見えなくても文字だけで説明できるので、画像を作れないときは質問を断らない"""
+    try:
+        return render_pdf_page(path, page_number, long_side=_EXPLANATION_LONG_SIDE)
+    except Exception:
+        logger.warning(
+            "ページの画像を作れないため、文字だけを渡します: %s p.%d",
+            path.name,
+            page_number,
+            exc_info=True,
+        )
+        return None

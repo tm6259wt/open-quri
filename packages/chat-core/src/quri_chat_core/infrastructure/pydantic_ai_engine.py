@@ -5,13 +5,16 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
+    BinaryContent,
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     ModelRequest,
@@ -28,6 +31,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models import Model
+from pydantic_ai.run import AgentRunResult
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
@@ -211,12 +215,16 @@ def _selection(focus: MaterialPassage) -> str:
     return f"Page: {focus.page_number}\nPassage: 「{focus.text}」"
 
 
-def _passage_prompt(view: PassageView, message: str) -> str:
+def _passage_prompt(view: PassageView, message: str) -> str | list[str | BinaryContent]:
     pages = "\n".join(f"--- p.{page.page_number} ---\n{page.text}" for page in view.pages)
-    return (
+    context = (
         f"[What the student is looking at]\nMaterial: {view.material_title}\n"
-        f"{_selection(view.passage)}\n\nTexts of the pages:\n{pages}\n\n[Student]\n{message}"
+        f"{_selection(view.passage)}\n\nTexts of the pages:\n{pages}"
     )
+    student = f"[Student]\n{message}"
+    if picture := view.picture:
+        return [context, BinaryContent(data=picture.data, media_type=picture.media_type), student]
+    return f"{context}\n\n{student}"
 
 
 def _select_cited_blocks(
@@ -382,6 +390,7 @@ class PydanticAIChatEngine:
         collected_reasoning: dict[str, list[str]] = {}
         emitted_text_length = 0
         has_visible_text = False
+        response_started = False
         citation_marker_filter = _CitationMarkerFilter()
         # 図を書かせるときは、回答の図を出す前に見直す（quri#2041 の ADR）
         review_usage = RunUsage()
@@ -408,7 +417,7 @@ class PydanticAIChatEngine:
 
             モデルの応答 1 回ごと、ツールの実行 1 回ごとに呼ばれる。
             """
-            nonlocal pending_reasoning_id
+            nonlocal pending_reasoning_id, response_started
             # 「教材で確認します。」のような検索の前の文と、検索の後の回答がつながらないように空ける
             needs_break = has_visible_text
 
@@ -425,6 +434,8 @@ class PydanticAIChatEngine:
                 await event_queue.put(TextDelta(content=filtered))
 
             async for event in events:
+                if isinstance(event, PartStartEvent):
+                    response_started = True
                 match event:
                     case PartStartEvent(part=ThinkingPart() as part):
                         reasoning_id = part.id or f"reasoning_{event.index}"
@@ -504,16 +515,38 @@ class PydanticAIChatEngine:
                             )
                         )
 
-        run_task = asyncio.create_task(
-            agent.run(
-                _passage_prompt(passage, message) if passage else message,
-                model_settings=ModelSettings(thinking="low") if passage else None,
+        async def _run(view: PassageView | None) -> AgentRunResult[str]:
+            return await agent.run(
+                _passage_prompt(view, message) if view else message,
+                model_settings=ModelSettings(thinking="low") if view else None,
                 deps=deps,
                 message_history=pydantic_history,
                 usage_limits=self._run_limits,
                 event_stream_handler=_event_handler,
             )
-        )
+
+        async def _answer() -> AgentRunResult[str]:
+            """画像を受け付けないモデルでも、文字だけで答えさせる"""
+            nonlocal passage
+            try:
+                return await _run(passage)
+            except ModelHTTPError as exc:
+                if (
+                    not passage
+                    or not passage.picture
+                    or response_started
+                    or exc.status_code not in (400, 415, 422)
+                ):
+                    raise
+                logger.warning(
+                    "画像を送れないため文字だけで再送します: model=%s status=%d",
+                    self._model.model_name,
+                    exc.status_code,
+                )
+                passage = replace(passage, picture=None)
+                return await _run(passage)
+
+        run_task = asyncio.create_task(_answer())
 
         preparing_figure = False
         try:
