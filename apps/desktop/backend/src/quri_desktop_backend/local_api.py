@@ -31,6 +31,7 @@ from quri_chat_core.application.chat_stream_event import (
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.errors import ScopeResolutionError
 from quri_chat_core.domain.value_objects.message_id import MessageId
+from quri_chat_core.domain.value_objects.passage_view import PassageView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 from quri_chat_core.domain.value_objects.scope import LectureScope, Scope
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
@@ -174,12 +175,17 @@ class ConnectedChatEngine:
         message: str,
         history: tuple[Message, ...],
         resolved_scope: ResolvedScope | None = None,
+        passage: PassageView | None = None,
     ) -> AsyncIterator[ChatEngineEvent]:
         model = await self._current_model()
         engine = self._create_engine(model)
         try:
             async for event in engine.stream_response(
-                message, history, resolved_scope=resolved_scope
+                message,
+                history,
+                resolved_scope=resolved_scope,
+                # passage を受け取らないエンジン（テストの代役など）も動くように、あるときだけ渡す
+                **({"passage": passage} if passage else {}),
             ):
                 yield event
         except Exception as error:

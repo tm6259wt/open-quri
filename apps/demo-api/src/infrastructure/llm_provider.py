@@ -67,7 +67,9 @@ class OmlxLlmProvider:
         self._client = client
 
     def create_chat_model(self, model_name: str) -> Model:
-        provider = OpenAICompatibleProvider("omlx", openai_client=self._client)
+        provider = OpenAICompatibleProvider(
+            "omlx", openai_client=self._client, profile={"supports_thinking": True}
+        )
         return OpenAIChatModel(model_name, provider=provider)
 
     def create_embedder(self) -> Embedder:

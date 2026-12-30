@@ -40,7 +40,13 @@ from quri_chat_presentation_adapters.sse_chat_serializer import serialize_chat_s
 from starlette.responses import StreamingResponse
 
 from src.application.chat import ChatInput
-from src.presentation.rest.dependencies import SINGLE_USER, ChatUseCaseDep, ThreadRepoDep
+from src.application.passages import PassageNotFoundError
+from src.presentation.rest.dependencies import (
+    SINGLE_USER,
+    ChatUseCaseDep,
+    PassageReaderDep,
+    ThreadRepoDep,
+)
 
 router = APIRouter(tags=["chat"])
 
@@ -76,6 +82,7 @@ async def stream_chat(
     request: ChatRequest,
     use_case: ChatUseCaseDep,
     thread_repo: ThreadRepoDep,
+    passage_reader: PassageReaderDep,
 ) -> StreamingResponse:
     """チャットストリーミングを実行する（SSE）"""
     domain_scope = _contract_scope_to_domain(request.scope.root if request.scope else None)
@@ -134,19 +141,30 @@ async def stream_chat(
     except ScopeResolutionError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
 
+    passage = None
+    if request.focus is not None:
+        if passage_reader is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Passage help is disabled.",
+            )
+        focus = request.focus.root
+        try:
+            passage = await passage_reader.read(
+                MaterialPassage(focus.material_id, focus.page_number, focus.text)
+            )
+        except PassageNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Passage not found."
+            ) from exc
+
     input_data = ChatInput(
         user_sub=SINGLE_USER,
         thread_id=ThreadId(value=request.thread_id) if request.thread_id else None,
         message=request.message,
         resolved_scope=resolved_scope,
         references=domain_references,
-        focus=MaterialPassage(
-            material_id=request.focus.root.material_id,
-            page_number=request.focus.root.page_number,
-            text=request.focus.root.text,
-        )
-        if request.focus
-        else None,
+        passage=passage,
         parent=domain_parent,
     )
 

@@ -18,6 +18,7 @@ from uuid import UUID
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 
 from quri_chat_core.domain.retrieval import RetrievedBlock
+from quri_chat_core.domain.value_objects.passage_view import PassageView
 from quri_chat_core.infrastructure.agent_run_state import (
     AgentRunState,
     AnswerType,
@@ -86,6 +87,7 @@ class TraceRecord:
     answer: str
     input_tokens: int
     output_tokens: int
+    passage: PassageView | None = None
 
     @property
     def system_prompt_sha256(self) -> str:
@@ -100,6 +102,7 @@ TraceSink = Callable[[TraceRecord], None]
 def build_trace_record(
     *,
     question: str,
+    passage: PassageView | None = None,
     model: str,
     system_prompt: str,
     started_at: datetime,
@@ -146,6 +149,7 @@ def build_trace_record(
     )
     return TraceRecord(
         question=question,
+        passage=passage,
         model=model,
         system_prompt=system_prompt,
         started_at=started_at,

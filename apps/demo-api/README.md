@@ -41,6 +41,7 @@ CHAT_DB_PATH=data/chat.sqlite          # 既定値（gitignore 済み・使い�
 MATERIALS_DIR=data/materials           # 既定値（教材ファイルの静的配信元）
 PUBLIC_BASE_URL=http://localhost:8001  # 既定値（教材ファイルの配信 URL に使う）
 CORS_ORIGINS=http://localhost:5173     # 既定値（learning-app の dev サーバ origin。複数はカンマ区切り）
+PASSAGE_HELP_ENABLED=true              # 既定値（公開 PDF で選んだ文について質問できる）
 QURI_TRACE=1                           # 任意（回答までの流れを書き出す。後述「トレースを読む」）
 QURI_TRACE_FILE=data/traces.jsonl      # 既定値（トレースの書き出し先）
 
@@ -56,10 +57,23 @@ uv run uvicorn "src.main:create_app" --factory --reload --host 127.0.0.1 --port 
 - バージョン分岐導入前など、現行スキーマと互換性のない `chat.sqlite` は自動移行されません。
   エラーの案内に従って旧DBを削除し、demo-apiを再起動して空のDBを再生成してください
 
+## PDF で選んだ文について質問する
+
+公開 PDF の文を選んで質問すると、教材名、ページ番号、選んだ文と、2 ページ前から次のページまでの
+最大 4 ページの文字を、`LLM_PROVIDER` で選んだ AI プロバイダーに送ります。
+同じ会話で続けて質問すると、前に選んだ文とページ番号も履歴に含まれます。
+
+`PASSAGE_HELP_ENABLED=false` にすると、`focus` 付きの質問を HTTP 422 で断ります。
+保存済みの会話は引き続き読めます。教材詳細の `passage_help_enabled` は、
+設定が有効で教材が公開 PDF のときだけ `true` になります。
+
 ## トレースを読む
 
 `QURI_TRACE=1` で起動すると、質問ごとに回答までの流れ（トレース）を、demo-api のターミナルと
 `QURI_TRACE_FILE`（既定 `data/traces.jsonl`）に書き出します。未設定なら何も書き出しません。
+
+選んだ文があるときは、教材名、選んだ文、ページ番号、渡したページの番号を `passage` に記録します。
+前後のページの本文はこの項目に残しません。
 
 ターミナルには、1 回の質問ぶんを区切りの中にまとめて出します。
 

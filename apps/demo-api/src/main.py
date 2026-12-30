@@ -21,6 +21,7 @@ from src.infrastructure.catalog_query_service import CatalogQueryService
 from src.infrastructure.chat_db import init_chat_db
 from src.infrastructure.index_db import connect_index, ensure_index_embedding_model
 from src.infrastructure.llm_provider import LlmProvider, create_llm_provider
+from src.infrastructure.pdf_passage_reader import PdfPassageReader
 from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 from src.infrastructure.retrieval.sqlite_retriever import (
     SqliteKeywordRetriever,
@@ -109,7 +110,11 @@ def create_app(
     chat_conn = init_chat_db(Path(settings.chat_db_path))
 
     # インフラ層の構築
-    catalog_service = CatalogQueryService(_index_conn, public_base_url=settings.public_base_url)
+    catalog_service = CatalogQueryService(
+        _index_conn,
+        public_base_url=settings.public_base_url,
+        passage_help_enabled=settings.passage_help_enabled,
+    )
     thread_repo = SqliteThreadRepository(chat_conn)
     trace_log = build_trace_log(settings)
 
@@ -196,6 +201,9 @@ def create_app(
 
     # アプリ状態への格納
     app.state.thread_repo = thread_repo
+    app.state.passage_reader = (
+        PdfPassageReader(_index_conn, materials_path) if settings.passage_help_enabled else None
+    )
     app.state.catalog_service = catalog_service
     app.state.chat_use_case = use_case
     app.state.settings = settings

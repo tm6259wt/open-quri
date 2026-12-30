@@ -868,6 +868,12 @@ export interface components {
         };
         MaterialDetail: components["schemas"]["MaterialBase"] & {
             /**
+             * @description この教材で選んだ文について質問できるか。true は質問できる、false は質問できない。
+             *     省略された場合も質問できない。クラウド版では省略される。
+             * @example true
+             */
+            passage_help_enabled?: boolean;
+            /**
              * @description ソースURI（LinkDocument=外部URL、FileDocument=ストレージURI）
              * @example https://www.notion.so/page-id
              */

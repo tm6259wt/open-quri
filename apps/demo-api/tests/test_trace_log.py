@@ -12,7 +12,9 @@ from uuid import UUID, uuid4
 from quri_chat_core.application.chat_engine import ChatEngine
 from quri_chat_core.application.chat_engine_event import TextDelta
 from quri_chat_core.application.chat_stream_event import StreamCompleted, ThreadConfirmed
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
+from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.domain.value_objects.user_id import UserId
@@ -92,6 +94,7 @@ class TestFormatTraceJson:
             "thread_id": str(THREAD_ID.value),
             "sequence_id": str(SEQUENCE_ID.value),
             "question": record.question,
+            "passage": None,
             "versions": {
                 "model": "gpt-5.4",
                 "system_prompt_sha256": record.system_prompt_sha256,
@@ -317,3 +320,23 @@ class TestChatUseCaseTrace:
             (question, str(thread_id.value), str(sequence_id.value))
             for question, thread_id, sequence_id in asked
         )
+
+
+def test_選んだ文と渡したページ番号を残し本文は書き出さない() -> None:
+    record = _record(
+        passage=PassageView(
+            MaterialPassage(uuid4(), 3, "選んだ文"),
+            "教材",
+            (PageText(2, "前の本文"), PageText(3, "本文")),
+        )
+    )
+    data = format_trace_json(record, thread_id=THREAD_ID, sequence_id=SEQUENCE_ID, index=INDEX)
+    assert data["passage"] == {
+        "material_title": "教材",
+        "page_number": 3,
+        "text": "選んだ文",
+        "given_pages": [2, 3],
+    }
+    text = format_trace_text(record)
+    assert "p.3" in text and "選んだ文" in text
+    assert "本文" not in text
