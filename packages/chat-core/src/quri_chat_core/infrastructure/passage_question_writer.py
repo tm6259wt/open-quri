@@ -29,6 +29,7 @@ _CLOSED = re.compile(
     r"\s*(?:do|does|did|is|are|was|were|has|have|had|can|could|will|would|should|may|might|must)\b",
     re.IGNORECASE,
 )
+_ASKS_WHY = re.compile(r"理由|なぜ|\b(?:why|reasons?)\b", re.IGNORECASE)
 _POSITION = re.compile(
     r"[左右](?:側|上|下|端|の|に)|[上下](?:部|段|側|端|の(?:図|表|グラフ|例|写真|イラスト|段落|文章))|"
     r"(?:ページ|図|表|グラフ)の?[左右上下]|中央(?!値)|真ん中|"
@@ -40,8 +41,8 @@ _POSITION = re.compile(
 )
 # 「1 つ目」「3 つのうち」のような 1 桁の数は、教材の値ではなく数え方のことが多いので、調べない
 _NUMBER = re.compile(r"\d+\.\d+|\d{2,}")
-# 「。」を含む引用の途中では、文を切らない
-_SENTENCE = re.compile(r"(?:「[^「」]*」|[^。?])+")
+# 「。」を含む引用や小数の途中では、文を切らない
+_SENTENCE = re.compile(r"(?:「[^「」]*」|\.(?=\d)|[^。?!.])+[。?!.]?")
 # 「これを「失敗」とまとめたら」のような、問いの側の言葉は教材にない。教材の言葉だと言っている引用だけを調べる
 _ABOUT_PAGE = re.compile(r"ページ|図|表|式|グラフ")
 _QUOTE = re.compile(r"「([^「」]+)」")
@@ -50,11 +51,9 @@ _KANJI = re.compile(r"[\u4e00-\u9fff]")
 
 def question_problems(text: str, view: PassageView, explanation: str) -> list[str]:
     """モデルが図から読み取った数と漢字の引用は、ページの文字でも確認できるものに限る。"""
-    text = re.sub(r"か。?$", "か?", unicodedata.normalize("NFKC", text).strip())
+    text = unicodedata.normalize("NFKC", text).strip()
     problems = []
-    last = re.split(r"[。!]|\.(?!\d)", text)[-1]
-    one_question = text.endswith("?") and text.count("?") == 1
-    if not one_question or not _OPEN.search(last) or _CLOSED.match(last):
+    if not _asks_to_think(text):
         problems.append("Ask one open question about what happens or why, not a yes/no question.")
     if _POSITION.search(text):
         problems.append("Name the case by its words, not its position on the page.")
@@ -83,6 +82,21 @@ def question_problems(text: str, view: PassageView, explanation: str) -> list[st
             "picture: " + ", ".join(misread) + ". Name the figure and let the student read them."
         )
     return problems
+
+
+def _asks_to_think(text: str) -> bool:
+    """問いが 1 つで、「はい」や「いいえ」では答えられないか。理由も聞いていれば、閉じた問いでもよい。"""
+    sentences = [sentence.strip() for sentence in _SENTENCE.findall(text)]
+    asked = [
+        sentence
+        for sentence in sentences
+        if re.search(r"(?:\?|か。?)$", sentence) and not _ASKS_WHY.search(sentence)
+    ]
+    if len(asked) > 1:
+        return False
+    if sentences and _ASKS_WHY.search(sentences[-1]):
+        return True
+    return bool(asked and _OPEN.search(asked[0]) and not _CLOSED.match(asked[0]))
 
 
 def _letters(text: str) -> str:
