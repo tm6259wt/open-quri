@@ -125,7 +125,6 @@ interface MaterialDownloadParams {
 }
 
 interface ChatMessageSendParamsNew {
-  has_passage?: boolean
   screen_name: ChatScreenName
   thread_kind: 'new'
   thread_correlation_id: string
@@ -133,11 +132,12 @@ interface ChatMessageSendParamsNew {
   course_slug?: string
   lecture_slug?: string
   attached_material_count: number
+  /** 教材で文を選んだかだけを記録し、文そのものは送らない。 */
+  has_passage?: boolean
   message_length: number
 }
 
 interface ChatMessageSendParamsExisting {
-  has_passage?: boolean
   screen_name: ChatScreenName
   thread_kind: 'existing'
   thread_id: string
@@ -145,6 +145,8 @@ interface ChatMessageSendParamsExisting {
   course_slug?: string
   lecture_slug?: string
   attached_material_count: number
+  /** 教材で文を選んだかだけを記録し、文そのものは送らない。 */
+  has_passage?: boolean
   message_length: number
 }
 

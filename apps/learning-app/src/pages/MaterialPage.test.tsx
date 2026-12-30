@@ -108,6 +108,7 @@ vi.mock('@quri/material-viewer', async () => {
       renderPassageAction?.({ pageNumber: 3, text: '選択した文' }),
       // onLoadSuccess(10) を発火し、親の totalPages を 10 に設定させる
       React.createElement('button', { onClick: () => onLoadSuccess?.(10) }, 'load'),
+      React.createElement('button', { onClick: () => onPageChange?.(2) }, 'observe-page-2'),
       // IO 観測のシミュレーション: onPageChange(3) を発火させる
       React.createElement('button', { onClick: () => onPageChange?.(3) }, 'observe-page-3')
     )
@@ -604,13 +605,14 @@ describe('MaterialPage', () => {
       expect(screen.queryByLabelText('拡大表示')).not.toBeInTheDocument()
     })
 
-    it('PDF から別の PDF へ SPA 内で遷移すると現在ページと zoom が初期値へ戻る', async () => {
+    it('別の PDF に移るとページと倍率と選択がリセットされ、書きかけの質問は残る', async () => {
       mockApiGet.mockImplementation(
         (url: string, opts?: { params?: { path?: { material_id?: string } } }) => {
           if (url === '/v1/materials/{material_id}') {
             return Promise.resolve(
               mockResponse({
                 ...mockMaterial,
+                passage_help_enabled: true,
                 id: opts?.params?.path?.material_id ?? mockMaterial.id,
               })
             )
@@ -650,6 +652,12 @@ describe('MaterialPage', () => {
       })
       expect(screen.getByText('150%')).toBeInTheDocument()
 
+      const { chatOpen } = useLayoutStore.getState()
+      fireEvent.click(screen.getByText('この文を聞く'))
+      fireEvent.change(
+        screen.getByPlaceholderText('何が分からないかを書く（空のままでも送れます）'),
+        { target: { value: '書きかけ' } }
+      )
       fireEvent.click(screen.getByText('go-to-pdf-b'))
 
       await waitFor(() => {
@@ -660,6 +668,9 @@ describe('MaterialPage', () => {
         expect(screen.getByText('1 / 10')).toBeInTheDocument()
       })
       expect(screen.getByText('100%')).toBeInTheDocument()
+      expect(screen.getByDisplayValue('書きかけ')).toBeVisible()
+      expect(screen.queryByText('選択した文')).toBeNull()
+      act(() => useLayoutStore.setState({ chatOpen }))
     })
   })
 
@@ -1021,6 +1032,26 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(screen.queryByText('この文を聞く')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '送信' }))
     expect(chatStream.sent).not.toHaveBeenCalled()
+  })
+
+  it('別ページを読んでいる間だけ戻るボタンがあり、手で戻っても消える', async () => {
+    mockApiGet.mockImplementation(async (url: string) =>
+      mockResponse(
+        url === '/v1/materials/{material_id}'
+          ? { ...mockMaterial, passage_help_enabled: true }
+          : null
+      )
+    )
+    renderMaterialPage()
+    fireEvent.click(await screen.findByText('この文を聞く'))
+    fireEvent.click(screen.getByText('observe-page-2'))
+    expect(screen.getByText('p.3 に戻る')).toBeVisible()
+    fireEvent.click(screen.getByText('p.3 に戻る'))
+    expect(screen.queryByText('p.3 に戻る')).toBeNull()
+    fireEvent.click(screen.getByText('observe-page-2'))
+    expect(screen.getByText('p.3 に戻る')).toBeVisible()
+    fireEvent.click(screen.getByText('observe-page-3'))
+    expect(screen.queryByText('p.3 に戻る')).toBeNull()
   })
 
   it('送る前に新規チャットを押しても入力中の文は残す', async () => {

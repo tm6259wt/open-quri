@@ -1,6 +1,6 @@
-import type { PassageProps } from './PassageOverlay'
 import { Suspense } from 'react'
 import type { Ref } from 'react'
+import type { PassageProps } from './PassageOverlay'
 import { PdfViewer } from './PdfViewer'
 import type { PdfViewerHandle } from './PdfViewer'
 import { NotebookViewer } from './NotebookViewer'

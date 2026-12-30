@@ -778,7 +778,14 @@ function PassageStory({
 }
 
 /** 元の文を見ながら、同じ箇所について質問を続ける。 */
-export const Passage: Story = { render: () => <PassageStory /> }
+export const Passage: Story = {
+  render: () => <PassageStory />,
+  play: async ({ canvasElement }) => {
+    const button = await within(canvasElement).findByRole('button', { name: 'p.2' })
+    const lineHeight = parseFloat(getComputedStyle(button.closest('p')!).lineHeight)
+    await expect(button.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight)
+  },
+}
 export const PassageDark: Story = { ...Passage, globals: { theme: 'dark' } }
 /** 長い引用も入力欄の幅に収める。 */
 export const LongPassage: Story = {

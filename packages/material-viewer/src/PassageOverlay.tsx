@@ -4,8 +4,16 @@ import { passageRange, selectedPassage, type PagePassage } from './pageText'
 import './passage.css'
 
 export type PassageProps = {
+  /** 選択範囲の末尾に出す操作。省略時は文字選択を監視しない。 */
   renderPassageAction?: (selection: PagePassage) => ReactNode
+  /** 選択解除後も色を付け、拡大時に画面に残す文。 */
   markedPassage?: PagePassage | null
+}
+
+export function centerPassage(container: HTMLElement, x: number, y: number) {
+  const view = container.getBoundingClientRect()
+  container.scrollTop += y - view.top - view.height / 2
+  container.scrollLeft += x - view.left - view.width / 2
 }
 
 type Anchor = { page: HTMLElement; selection: PagePassage; rect: DOMRect }
@@ -26,9 +34,10 @@ function selectionAnchor(root: HTMLElement): Anchor | null {
 
 export function PassageOverlay({
   root,
+  pageWidth,
   markedPassage,
   renderPassageAction,
-}: PassageProps & { root: RefObject<HTMLDivElement | null> }) {
+}: PassageProps & { root: RefObject<HTMLDivElement | null>; pageWidth?: number }) {
   const enabled = !!renderPassageAction
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const action = useRef<HTMLDivElement>(null)
@@ -81,24 +90,67 @@ export function PassageOverlay({
 
   const pageNumber = markedPassage?.pageNumber
   const text = markedPassage?.text
-  useEffect(() => {
-    if (!pageNumber || !text || !globalThis.CSS?.highlights || !globalThis.Highlight) return
-    const page = root.current?.querySelector(`[data-page-number="${pageNumber}"]`)
+  const position = useRef<{ page: Element; x: number; y: number; visible: boolean } | null>(null)
+  useLayoutEffect(() => {
+    const container = root.current
+    if (!container || !pageNumber || !text) return
+    const page = container.querySelector(`[data-page-number="${pageNumber}"]`)
     if (!page) return
+    page.classList.add('quri-marked-page')
+    const checkVisibility = () => {
+      const point = position.current
+      if (!point) return
+      const bounds = page.getBoundingClientRect()
+      const view = container.getBoundingClientRect()
+      const x = bounds.left + bounds.width * point.x
+      const y = bounds.top + bounds.height * point.y
+      point.visible = x >= view.left && x <= view.right && y >= view.top && y <= view.bottom
+    }
     const update = () => {
       const range = passageRange(page, text)
-      if (range) CSS.highlights.set('quri-passage', new Highlight(range))
-      else CSS.highlights.delete('quri-passage')
+      if (!range) return
+      if (globalThis.CSS?.highlights && globalThis.Highlight)
+        CSS.highlights.set('quri-passage', new Highlight(range))
+      const bounds = page.getBoundingClientRect()
+      if (!bounds.height || !bounds.width) return
+      const rect = range.getBoundingClientRect()
+      if (!rect.height) return
+      position.current = {
+        page,
+        x: (rect.left + rect.width / 2 - bounds.left) / bounds.width,
+        y: (rect.top + rect.height / 2 - bounds.top) / bounds.height,
+        visible: false,
+      }
+      checkVisibility()
     }
     update()
-    // 拡大や幅変更で pdf.js が文字層を作り直す。
     const observer = new MutationObserver(update)
     observer.observe(page, { subtree: true, childList: true })
+    container.addEventListener('scroll', checkVisibility)
     return () => {
+      page.classList.remove('quri-marked-page')
+      position.current = null
+      container.removeEventListener('scroll', checkVisibility)
       observer.disconnect()
-      CSS.highlights.delete('quri-passage')
+      globalThis.CSS?.highlights?.delete('quri-passage')
     }
   }, [root, pageNumber, text])
+
+  const previousWidth = useRef(pageWidth)
+  // 文字層は遅れて描き直されるので、変更前の文の位置を新しいページ枠に当てはめる。
+  useLayoutEffect(() => {
+    if (previousWidth.current === pageWidth) return
+    previousWidth.current = pageWidth
+    const point = position.current
+    const container = root.current
+    if (!container || !point?.visible) return
+    const bounds = point.page.getBoundingClientRect()
+    centerPassage(
+      container,
+      bounds.left + bounds.width * point.x,
+      bounds.top + bounds.height * point.y
+    )
+  }, [root, pageWidth])
 
   return anchor && renderPassageAction
     ? createPortal(

@@ -1,4 +1,3 @@
-import { PassageOverlay, type PassageProps } from './PassageOverlay'
 import {
   useRef,
   useState,
@@ -14,6 +13,8 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, FileX } from 'lucide-react'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
+import { passageRange } from './pageText'
+import { centerPassage, PassageOverlay, type PassageProps } from './PassageOverlay'
 import { stableCacheKey } from './stableCacheKey'
 import { PdfSkeleton } from './PdfSkeleton'
 
@@ -127,8 +128,8 @@ export type PdfViewerFullProps = PdfViewerCommonProps &
   }
 
 export type PdfViewerHandle = {
-  /** 指定ページ（1-based）の先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
-  goToPage: (page: number) => boolean
+  /** 指定ページ（1-based）の文を中央に表示し、文がない場合はページ先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
+  goToPage: (page: number, text?: string) => boolean
 }
 
 export type PdfViewerProps = PdfViewerPreviewProps | PdfViewerFullProps
@@ -288,17 +289,6 @@ export function PdfViewer(props: PdfViewerProps) {
 
   const pageWidth = containerSize ? Math.floor(containerSize.width * zoom) : undefined
 
-  // パネルが開くと前の全ページが縮み、同じ scrollTop では選んだ文が画面外へ出る。
-  const markedPage = props.mode === 'full' ? props.markedPassage?.pageNumber : undefined
-  const previousWidth = useRef(pageWidth)
-  useLayoutEffect(() => {
-    const resized = previousWidth.current !== undefined && previousWidth.current !== pageWidth
-    previousWidth.current = pageWidth
-    if (resized && markedPage && visiblePages.has(markedPage)) {
-      pageRefs.current.get(markedPage)?.scrollIntoView({ block: 'center', behavior: 'auto' })
-    }
-  }, [pageWidth, markedPage, visiblePages])
-
   // 先頭ページが一瞬見えるのを防ぐため描画前に復元し、IO が復元先を観測するまでは幅変更の着地も補正する（issue #1211）
   useLayoutEffect(() => {
     const target = pendingRestorePageRef.current
@@ -318,7 +308,7 @@ export function PdfViewer(props: PdfViewerProps) {
   useImperativeHandle(
     props.mode === 'full' ? props.ref : undefined,
     () => ({
-      goToPage: (page: number) => {
+      goToPage: (page: number, text?: string) => {
         // 寸法と幅の確定前は着地がずれ、幅 0（非表示）では動かないまま復元の待機だけが消える
         if (numPages == null || pageDims == null || !pageWidth) return false
         if (!Number.isInteger(page) || page < 1 || page > numPages) return false
@@ -326,7 +316,13 @@ export function PdfViewer(props: PdfViewerProps) {
         if (wrapper == null) return false
         // 復元の待機を残すと、IO の通知の抑止と幅変更時の再スクロールが移動を打ち消す
         pendingRestorePageRef.current = null
-        wrapper.scrollIntoView({ block: 'start', behavior: 'auto' })
+        const root = ioRootRef.current
+        const rect = text ? passageRange(wrapper, text)?.getBoundingClientRect() : null
+        if (root && rect?.height) {
+          centerPassage(root, rect.left + rect.width / 2, rect.top + rect.height / 2)
+        } else {
+          wrapper.scrollIntoView({ block: 'start', behavior: 'auto' })
+        }
         return true
       },
     }),
@@ -598,9 +594,10 @@ export function PdfViewer(props: PdfViewerProps) {
               })}
           </Document>
         )}
-        {(props.renderPassageAction || props.markedPassage) && (
+        {pageDims && (props.renderPassageAction || props.markedPassage) && (
           <PassageOverlay
             root={ioRootRef}
+            pageWidth={pageWidth}
             renderPassageAction={props.renderPassageAction}
             markedPassage={props.markedPassage}
           />

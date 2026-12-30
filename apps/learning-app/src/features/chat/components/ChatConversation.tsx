@@ -12,7 +12,6 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react'
-import type { MessageFocus } from '../stores/chatStore'
 import { ChatMarkdown } from '@/components/ui/chat-markdown'
 import { ChatMessage } from '@/components/ui/chat-message'
 import { ChatMessageActions, ChatMessageAction } from '@/components/ui/chat-message-actions'
@@ -56,7 +55,7 @@ import type {
   ChatInstructorQuestionDetailConfig,
   ChatMessageItem,
 } from '../types'
-import type { StreamingState, ToolStep, TraceStepItem } from '../stores/chatStore'
+import type { MessageFocus, StreamingState, ToolStep, TraceStepItem } from '../stores/chatStore'
 
 // --- 型定義 ---
 
@@ -78,6 +77,7 @@ export type ScopeCourse = {
 export type ChatConversationProps = {
   /** メッセージ一覧 */
   messages: ChatMessageItem[]
+  /** 開いている教材の引用と回答中のページ番号から PDF に移動する。 */
   passageNavigation?: {
     materialId: string
     count: number
@@ -137,6 +137,7 @@ export type ChatConversationProps = {
   inputPrefix?: ReactNode
   /** 空欄で送信したときに使う質問。省略すると空欄では送信できない。 */
   emptyMessage?: string
+  /** 文を選んだ画面から質問欄にフォーカスを移すための参照。 */
   inputRef?: React.Ref<HTMLTextAreaElement>
   /** フィードバック変更時のコールバック。next=null は解除。 */
   onFeedback?: (messageId: string, next: 'good' | 'bad' | null) => void

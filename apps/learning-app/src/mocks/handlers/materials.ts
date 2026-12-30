@@ -1,4 +1,3 @@
-import lruPdf from '../../../../../.claude/skills/web-app-verification/fixtures/lru.pdf?url'
 import { http, HttpResponse, delay, passthrough } from 'msw'
 import type { components } from '@quri/contracts/types'
 
@@ -9,6 +8,8 @@ import {
   type Localized,
 } from './users'
 import { isCourseClosed } from '@/lib/course-closure'
+// 検証用とモック用で教材の版がずれないよう、同じ原本を使う。
+import lruPdf from '../../../../../.claude/skills/web-app-verification/fixtures/lru.pdf?url'
 
 // コース・講義タイトルは実 backend と同じく表示言語で解決し、単一の `title` と、そのタイトルを選んだ翻訳行の `title_locale` を返す
 const mockCourseList: Array<{

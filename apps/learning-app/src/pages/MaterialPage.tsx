@@ -1,12 +1,11 @@
 import { Suspense, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { useParams } from 'react-router-dom'
-import { Button } from '@/components/ui/button'
-import { PassageAskButton, PassageChip } from '@/components/material/passage-ask-button'
-import type { usePassage } from './material/usePassage'
 import ErrorCard from '@/components/ErrorCard'
 import ErrorFallback from '@/components/ErrorFallback'
+import { PassageAskButton, PassageChip } from '@/components/material/passage-ask-button'
 import { MaterialScreen } from '@/components/screen/material/material-screen'
+import { Button } from '@/components/ui/button'
 import { AnnotationsPanel, useMaterialNotes } from '@/features/annotations'
 import { useTranslation } from '@/i18n/messages'
 import { trackEvent } from '@/lib/analytics'
@@ -18,6 +17,7 @@ import { useLayoutStore } from '@/stores/layoutStore'
 import { MaterialChat, type MaterialChatControls } from './material/MaterialChat'
 import { MaterialLeaveConfirmation } from './material/MaterialLeaveConfirmation'
 import { MaterialViewer, type MaterialViewerContent } from './material/MaterialViewer'
+import type { usePassage } from './material/usePassage'
 
 type MaterialWorkspaceProps = {
   materialId: string
@@ -39,11 +39,17 @@ function MaterialWorkspace({
   passage,
 }: Readonly<MaterialWorkspaceProps>) {
   const t = useTranslation()
-  const { focus, marked, returnTo } = passage
+  const { focus, marked } = passage
+  const returnTo = viewer.currentPage && viewer.currentPage !== marked?.page_number ? marked : null
   const { chatOpen, toggleChat } = useLayoutStore()
   const isDesktop = useIsDesktop()
   const [notesOpened, setNotesOpened] = useState(false)
   const { annotationViewer, getCurrentPage, goToPage } = viewer
+  const goToPassagePage = (page: number, text?: string) => {
+    if (!goToPage(page, text)) return false
+    viewer.onPassagePageChange(page)
+    return true
+  }
   const notes = useMaterialNotes({
     materialId,
     viewer: notesOpened ? annotationViewer : null,
@@ -94,8 +100,11 @@ function MaterialWorkspace({
                   materialId,
                   count: viewer.passagePages,
                   jump: (origin, page) => {
-                    if (!goToPage(page)) return
-                    passage.visit(origin, page)
+                    if (
+                      !goToPassagePage(page, page === origin.page_number ? origin.text : undefined)
+                    )
+                      return
+                    passage.visit(origin)
                     if (!isDesktop && chatOpen) handleToggleSidePanel()
                   },
                 }
@@ -122,6 +131,7 @@ function MaterialWorkspace({
                         text={text}
                         onAsk={() => {
                           window.getSelection()?.removeAllRanges()
+                          viewer.onPassagePageChange(pageNumber)
                           passage.select({
                             type: 'material_passage',
                             material_id: materialId,
@@ -138,10 +148,7 @@ function MaterialWorkspace({
               <div className="absolute inset-x-0 bottom-4 z-10 mx-auto w-fit rounded-full shadow-md">
                 <Button
                   className="tap-target-y"
-                  onClick={() => {
-                    if (goToPage(returnTo.page_number))
-                      passage.visit(returnTo, returnTo.page_number)
-                  }}
+                  onClick={() => goToPassagePage(returnTo.page_number, returnTo.text)}
                 >
                   {t('material_passage_return', {
                     page: t('material_note_page', { page: returnTo.page_number }),
@@ -200,7 +207,7 @@ function MaterialContent({ courseSlug, materialId }: { courseSlug: string; mater
     >
       {(viewer) => (
         <MaterialChat
-          key={materialId}
+          materialId={materialId}
           courseSlug={courseSlug}
           lectureSlug={material.lecture_slug}
           materialTitle={selected.title}

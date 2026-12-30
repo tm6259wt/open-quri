@@ -1,26 +1,34 @@
 export type PagePassage = { pageNumber: number; text: string }
 
 type Position = { node: Text; offset: number }
-const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。！？「」ー]/u
+const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff01-\uff60・ー]/u
 
-// pdf.js の行・単語の境目を補い、正規化後の各文字から DOM の位置に戻れるようにする。
-function pageText(layer: Element, selection?: Range) {
+// pdf.js は単語の途中でも要素を分ける。選択と再検索で同じ改行判定になるよう、ページ全体を先に読む。
+function pageText(layer: Element) {
   const positions: Position[] = []
   let text = ''
-  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    if (selection && !selection.intersectsNode(node)) continue
-    const start = selection?.startContainer === node ? selection.startOffset : 0
-    const end = selection?.endContainer === node ? selection.endOffset : node.length
-    for (const match of node.data.slice(start, end).matchAll(/\S+/gu)) {
+  let space = false
+  let lineBreak = false
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof HTMLBRElement) lineBreak = true
+    if (!(node instanceof Text)) continue
+    for (const match of node.data.matchAll(/\s+|\S+/gu)) {
       const word = match[0]
-      const offset = start + match.index
-      if (text && !(cjk.test(text.at(-1)!) && cjk.test(word[0]))) {
-        text += ' '
-        positions.push({ node, offset })
+      if (/^\s/u.test(word)) {
+        space = true
+        continue
       }
+      const joinLine =
+        (cjk.test(text.at(-1) ?? '') && cjk.test(word[0])) ||
+        (/\p{L}-$/u.test(text) && /^\p{L}/u.test(word))
+      if (text && (space || (lineBreak && !joinLine))) {
+        text += ' '
+        positions.push({ node, offset: match.index })
+      }
+      space = lineBreak = false
       text += word
-      for (let i = 0; i < word.length; i++) positions.push({ node, offset: offset + i })
+      for (let i = 0; i < word.length; i++) positions.push({ node, offset: match.index + i })
     }
   }
   return { text, positions }
@@ -31,9 +39,20 @@ export function selectedPassage(root: Element, range: Range) {
   const layer = (start instanceof Element ? start : start.parentElement)?.closest('.textLayer')
   const page = layer?.closest<HTMLElement>('[data-page-number]')
   if (!layer || !page || !root.contains(page) || range.collapsed) return null
-  const { text, positions } = pageText(layer, range)
-  if (!text) return null
-  return { pageNumber: Number(page.dataset.pageNumber), text, end: positions.at(-1)! }
+  const { text, positions } = pageText(layer)
+  const selected = ({ node, offset }: Position, i: number) =>
+    text[i] !== ' ' &&
+    range.comparePoint(node, offset) === 0 &&
+    range.comparePoint(node, offset + 1) === 0
+  const first = positions.findIndex(selected)
+  if (first < 0) return null
+  let last = positions.length - 1
+  while (last > first && !selected(positions[last], last)) last--
+  return {
+    pageNumber: Number(page.dataset.pageNumber),
+    text: text.slice(first, last + 1),
+    end: positions[last],
+  }
 }
 
 export function passageRange(page: Element, passage: string) {

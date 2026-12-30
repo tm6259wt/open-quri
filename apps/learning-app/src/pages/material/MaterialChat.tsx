@@ -1,5 +1,4 @@
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
-import { usePassage } from './usePassage'
 import type { MaterialScreenProps } from '@/components/screen/material/material-screen'
 import type { CitationSourceItem } from '@/components/ui/citation-sources'
 import {
@@ -23,6 +22,7 @@ import {
 import { MaterialPreview } from '@/features/course'
 import { trackEvent } from '@/lib/analytics'
 import { useApi } from '@/lib/api-context'
+import { usePassage } from './usePassage'
 
 export type MaterialChatControls = Pick<
   MaterialScreenProps,
@@ -57,6 +57,8 @@ function threadIdOf(activeThread: ActiveThread | null) {
 }
 
 type MaterialChatProps = {
+  /** 会話を続けたまま別の教材を開いたときに選択を解除する。 */
+  materialId: string
   courseSlug: string
   lectureSlug?: string | null
   materialTitle: string
@@ -64,6 +66,7 @@ type MaterialChatProps = {
 }
 
 export function MaterialChat({
+  materialId,
   courseSlug,
   lectureSlug,
   materialTitle,
@@ -173,7 +176,7 @@ export function MaterialChat({
     return mergeInstructorQuestionMarkers(base, instructorQuestions)
   }, [thread?.messages, serverThread?.messages, instructorQuestions])
 
-  const passage = usePassage(messages)
+  const passage = usePassage(materialId, messages)
   const handleSubmit = (text: string) => {
     // ストア未復元のまま送信すると既存スレッドへの追記が新規作成になる。
     ensureStoreThread()

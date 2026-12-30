@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import type { ChatMessageItem, MessageFocus } from '@/features/chat'
 
+// 選択で札と印を置き、引用や回答からの移動で印だけを替える。教材を替えると両方消え、会話を替えると未送信の選択だけが残る。
 type PassageState =
   | { kind: 'empty'; focus?: never; marked?: never }
-  | { kind: 'reading' | 'away'; focus?: MessageFocus; marked: MessageFocus }
+  | { kind: 'selected'; focus: MessageFocus; marked?: never }
+  | { kind: 'visited'; focus?: MessageFocus; marked: MessageFocus }
 
-export function usePassage(messages: ChatMessageItem[]) {
+export function usePassage(materialId: string, messages: ChatMessageItem[]) {
   const [state, setState] = useState<PassageState>({ kind: 'empty' })
   const { focus } = state
+  const marked = state.marked ?? focus
+  if (marked && marked.material_id !== materialId) setState({ kind: 'empty' })
   const asked =
     focus &&
     messages.some(
@@ -21,14 +25,12 @@ export function usePassage(messages: ChatMessageItem[]) {
     focus,
     asked,
     clear,
-    marked: state.marked,
-    returnTo: state.kind === 'away' ? state.marked : undefined,
-    select: (focus: MessageFocus) => setState({ kind: 'reading', focus, marked: focus }),
-    visit: (origin: MessageFocus, page: number) =>
-      setState({ kind: page === origin.page_number ? 'reading' : 'away', focus, marked: origin }),
+    marked,
+    select: (focus: MessageFocus) => setState({ kind: 'selected', focus }),
+    visit: (origin: MessageFocus) => setState({ kind: 'visited', focus, marked: origin }),
     changeChat: () => {
       if (asked || !focus) clear()
-      else setState({ kind: 'reading', focus, marked: focus })
+      else setState({ kind: 'selected', focus })
     },
   }
 }

@@ -18,7 +18,7 @@ import type { ComponentProps, JSX, ReactElement } from 'react'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
-import { Button } from './button'
+import { Badge } from './badge'
 import { CodeBlock } from './code-block'
 
 /** 読み込みに失敗してから読み込み直すまでの時間。回答が流れている間に、届いた文字ごとに読み込み直さない。 */
@@ -258,6 +258,7 @@ export function ChatMarkdown({
 }: Readonly<{
   children: string
   dataImagesOnly?: boolean
+  /** 開いている教材で移動できるページ番号だけをボタンにする。 */
   pages?: PageLinks
 }>) {
   return (
@@ -269,16 +270,19 @@ export function ChatMarkdown({
         ...(dataImagesOnly && { img: DataImageRenderer }),
         ...(pages && {
           button: ({ value, children }: ComponentProps<'button'>) => (
-            <Button
+            <button
               type="button"
-              variant="secondary"
-              size="sm"
-              className="tap-target-y"
+              className="group relative inline-flex items-center align-middle outline-none max-lg:after:absolute max-lg:after:inset-x-0 max-lg:after:top-1/2 max-lg:after:h-11 max-lg:after:-translate-y-1/2"
               dir="ltr"
               onClick={() => pages.jump(Number(value))}
             >
-              {children}
-            </Button>
+              <Badge
+                variant="outline"
+                className="h-4 px-2 py-0 tabular-nums transition-colors group-hover:bg-secondary group-focus-visible:border-ring group-focus-visible:ring-3 group-focus-visible:ring-ring/50"
+              >
+                {children}
+              </Badge>
+            </button>
           ),
         }),
         ...autoDirectionComponents,

@@ -1026,21 +1026,6 @@ describe('PdfViewer', () => {
       expect(scrollIntoViewCalls).toHaveLength(2)
     })
 
-    it('チャットで幅が変わっても、見えていた選択箇所のページを画面に残す', async () => {
-      render(
-        <PdfViewer {...defaultProps} mode="full" markedPassage={{ pageNumber: 3, text: '選択' }} />,
-        { wrapper: Wrapper }
-      )
-      await waitForPagesReady(5)
-      const page = document.querySelector('[data-page-number="3"]')!
-      act(() => ioCallback!([ioEntry(page, 0.9)], {} as IntersectionObserver))
-      resizeContainer(600)
-      expect(scrollIntoViewCalls.map(({ target }) => target)).toEqual([page])
-      act(() => ioCallback!([ioEntry(page, 0)], {} as IntersectionObserver))
-      resizeContainer(800)
-      expect(scrollIntoViewCalls).toHaveLength(1)
-    })
-
     it('pageWidth（コンテナ幅）が未確定の間は復元スクロールしない', async () => {
       // 幅が確定すると上のページの高さが変わり着地がずれるため、確定まで保留する
       mockPdfConfig.resizeContentRect = null // ResizeObserver が幅を配信しない＝pageWidth 未確定
@@ -1071,6 +1056,49 @@ describe('PdfViewer', () => {
       )
       return { ref, onPageChange }
     }
+
+    function mockPassageRect(rect: DOMRect) {
+      vi.spyOn(document, 'createRange').mockImplementation(() =>
+        Object.assign(new Range(), { getBoundingClientRect: () => rect })
+      )
+    }
+
+    it('幅が変わる前に見えていた文だけをページ内の比率で追う', async () => {
+      const { rerender } = render(<PdfViewer {...defaultProps} mode="full" />, { wrapper: Wrapper })
+      await waitForPagesReady(5)
+      const page = document.querySelector<HTMLElement>('[data-page-number="3"]')!
+      const root = page.closest('.overflow-auto')!
+      root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400)
+      root.scrollTop = 1000
+      page.getBoundingClientRect = () =>
+        new DOMRect(0, 400 - root.scrollTop, 800, parseFloat(page.style.height))
+      mockPassageRect(new DOMRect(350, 290, 100, 20))
+      page.insertAdjacentHTML('beforeend', '<div class="textLayer">選択</div>')
+      rerender(
+        <PdfViewer {...defaultProps} mode="full" markedPassage={{ pageNumber: 3, text: '選択' }} />
+      )
+      expect(root.scrollTop).toBe(1000)
+      resizeContainer(600)
+      expect(root.scrollTop).toBe(875)
+      root.scrollTop = 500
+      root.dispatchEvent(new Event('scroll'))
+      resizeContainer(800)
+      expect(root.scrollTop).toBe(500)
+    })
+
+    it('文があれば表示範囲の中央へ、見つからなければページ先頭へ移動する', async () => {
+      const { ref } = renderFull()
+      await waitForPagesReady(5)
+      const page = document.querySelector('[data-page-number="3"]')!
+      const root = page.closest('.overflow-auto')!
+      root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400)
+      page.insertAdjacentHTML('beforeend', '<div class="textLayer">選択</div>')
+      mockPassageRect(new DOMRect(200, 900, 100, 20))
+      ref.current!.goToPage(3, '選択')
+      expect(root.scrollTop).toBe(710)
+      ref.current!.goToPage(3, '別の文')
+      expect(scrollIntoViewCalls.map(({ target }) => target)).toEqual([page])
+    })
 
     it('描画後に指定ページのラッパへ instant スクロールし true を返す', async () => {
       const { ref } = renderFull()
