@@ -28,19 +28,19 @@ _CLOSED = re.compile(
 )
 _QUESTION = re.compile(r"(?:[?؟]|か。?)$")
 _REQUEST = re.compile(r"(?:ください|下さい|ましょう)。?$")
-_ASKS_WHY = re.compile(r"理由|なぜ|\b(?:why|reasons?)\b", re.IGNORECASE)
+_ASKS_WHY = re.compile(r"理由|根拠|なぜ|\b(?:why|reasons?)\b", re.IGNORECASE)
 _POSITION = re.compile(
     r"[左右](?:側|上|下|端|の|に)|[上下](?:部|段|側|端|の(?:図|表|グラフ|例|写真|イラスト|段落|文章))|"
     r"(?:ページ|図|表|グラフ)の?[左右上下]|中央(?!値)|真ん中|"
     r"\b(?:left|right|top|bottom|middle|center)\b"
     r"(?:[- ](?:hand|side|corner|figure|chart|table|graph|image|example|of|panel|row|column)\b)|"
-    r"\b(?:on|at|in) (?:the )?(?:left|right|top|bottom|middle|center)\b|"
+    r"\b(?:on|at|in) (?:the )?(?:\w+ )?(?:left|right|top|bottom|middle|center)\b|"
     r"\b(?:figure|chart|table|graph|image) (?:above|below|to the (?:left|right))\b",
     # 「left sideで」のように英語と日本語が続いても、英語の語の終わりを見つける
     re.IGNORECASE | re.ASCII,
 )
 # 「。」を含む引用や小数の途中では、文を切らない
-_SENTENCE = re.compile(r"(?:「[^「」]*」|\.(?=\d)|[^。?؟!.])+[。?؟!.]?")
+_SENTENCE = re.compile(r"(?:[「『][^「」『』]*[」』]|\.(?=\d)|[^。?؟!.])+[。?؟!.]?")
 # 「これを「失敗」とまとめたら」のような、問いの側の言葉は教材にない。教材の言葉だと言っている引用だけを調べる
 _ABOUT_PAGE = re.compile(r"ページ|図|表|式|グラフ")
 _QUOTE = re.compile(r"[「『]([^「」『』]+)[」』]")
