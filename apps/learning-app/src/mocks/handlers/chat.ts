@@ -6,6 +6,7 @@ import { getMockResponse } from '../data/sample-responses'
 type UpdateThreadRequest = components['schemas']['UpdateThreadRequest']
 
 interface ChatRequestBody {
+  focus?: components['schemas']['MessageFocus']
   message: string
   thread_id: string | null
   parent?: { type: 'root' } | { type: 'sequence'; sequence_id: string }
@@ -23,6 +24,7 @@ interface ChatRequestBody {
 // --- インメモリ state ---
 
 interface StoredMessage {
+  focus?: components['schemas']['MessageFocus']
   id: string
   role: 'user' | 'assistant'
   content: string
@@ -467,6 +469,7 @@ export const chatHandlers = [
       content: body.message,
       sequence_id: sequenceId,
       parent_sequence_id: parentSequenceId,
+      ...(body.focus && { focus: body.focus }),
       references,
       trace_steps: [],
       citations: [],

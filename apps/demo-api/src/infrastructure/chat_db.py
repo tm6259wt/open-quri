@@ -1,7 +1,7 @@
 """chat.sqlite - チャット永続化データベース。
 
 スレッド、シーケンス、メッセージ、ユーザー設定を格納する単一ユーザー向けの軽量DB。
-使い捨てのdemo用DBなので、スキーマ移行は行わず削除・再生成で更新する。
+既存の会話を残したまま、起動時に足りない表を作る。
 """
 
 import sqlite3
@@ -51,6 +51,13 @@ CREATE TABLE IF NOT EXISTS messages (
     sent_at TEXT NOT NULL,
     feedback_type TEXT
 );
+
+CREATE TABLE IF NOT EXISTS message_focus (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    material_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL,
+    text TEXT NOT NULL
+);
 """
 
 _INCOMPATIBLE_SCHEMA_ERROR = (
@@ -97,7 +104,7 @@ def _validate_existing_schema(conn: sqlite3.Connection) -> None:
 def init_chat_db(path: Path) -> sqlite3.Connection:
     """chat.sqliteを初期化して接続を返す。
 
-    既存DBのスキーマが現行定義と異なる場合は移行せず、削除・再生成を案内する。
+    バージョン分岐導入前のDBは削除・再生成を案内する。
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), check_same_thread=False)

@@ -25,6 +25,7 @@ from quri_chat_core.domain.value_objects.context_reference import (
     MaterialReference,
     ProbingResultReference,
 )
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.parent_ref import (
     ParentRef,
@@ -139,6 +140,13 @@ async def stream_chat(
         message=request.message,
         resolved_scope=resolved_scope,
         references=domain_references,
+        focus=MaterialPassage(
+            material_id=request.focus.root.material_id,
+            page_number=request.focus.root.page_number,
+            text=request.focus.root.text,
+        )
+        if request.focus
+        else None,
         parent=domain_parent,
     )
 

@@ -8,7 +8,13 @@ import { usePlatform } from '@/lib/platform'
 import { isAttachableReference, type ScopeRef, type ContextReference } from '../threadContext'
 import { t } from '@/i18n/messages'
 import { useLocaleStore } from '@/stores/localeStore'
-import { generateId, useChatStore, type ChatMessage, type ToolStep } from '../stores/chatStore'
+import {
+  generateId,
+  useChatStore,
+  type ChatMessage,
+  type MessageFocus,
+  type ToolStep,
+} from '../stores/chatStore'
 import { ARTIFACTS, writtenArtifactOf } from '../components/tool-artifact'
 import { projectProposalIdOf, savedProjectIdOf } from '../components/tool-project'
 import {
@@ -399,6 +405,7 @@ export function useChatStream(trackingThreadId?: string) {
       options?: {
         threadId?: string
         scope?: ScopeRef | null
+        focus?: MessageFocus
         references?: ContextReference[]
         parent?: components['schemas']['Parent']
         editMessageId?: string
@@ -425,6 +432,7 @@ export function useChatStream(trackingThreadId?: string) {
         role: 'user' as const,
         content: text,
         timestamp: Date.now(),
+        ...(options?.focus && { focus: options.focus }),
         ...(references != null &&
           references.length > 0 && {
             references,
@@ -485,6 +493,7 @@ export function useChatStream(trackingThreadId?: string) {
         // 既存スレッドにはスコープを送らない（400エラー回避）
         ...(!isExistingThread &&
           options?.scope != null && { scope: serializeScope(options.scope) }),
+        ...(options?.focus && { focus: options.focus }),
         ...(references != null &&
           references.length > 0 && {
             references: references.map(serializeReference),

@@ -99,6 +99,33 @@ MessageFeedbackRequest:
   properties:
     type:
       $ref: '#/MessageFeedbackType'
+MaterialPassage:
+  type: object
+  additionalProperties: false
+  description: 学習者が教材で選んだ文と、その文があるページ。
+  required: [type, material_id, page_number, text]
+  properties:
+    type:
+      type: string
+      const: material_passage
+    material_id:
+      type: string
+      format: uuid
+    page_number:
+      type: integer
+      minimum: 1
+    text:
+      type: string
+      minLength: 1
+      maxLength: 2000
+MessageFocus:
+  description: この質問が教材のどこについてのものかを示す。
+  oneOf:
+    - $ref: '#/MaterialPassage'
+  discriminator:
+    propertyName: type
+    mapping:
+      material_passage: '#/MaterialPassage'
 ChatMessage:
   type: object
   required:
@@ -132,6 +159,9 @@ ChatMessage:
         $ref: '#/Citation'
       description: アシスタントメッセージに添付された引用元リスト（userメッセージでは空）
       default: []
+    focus:
+      $ref: '#/MessageFocus'
+      description: 学習者の質問にだけ付く。選択がない場合や古いサーバーからの応答では省略する。
     references:
       type: array
       items:
@@ -573,6 +603,9 @@ ChatRequest:
         メッセージ編集（parent 指定）時も、引き継ぎたい参照はクライアントが明示的に
         ここへ含めて送る（サーバは元 sequence の参照を自動でコピーしない）。
       default: []
+    focus:
+      $ref: '#/MessageFocus'
+      description: この質問で選んだ文。編集時にも送る。対応していない旧サーバーはこの項目を無視する。
     location:
       $ref: context.yaml#/Location
       nullable: true

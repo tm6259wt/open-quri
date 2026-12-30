@@ -83,6 +83,7 @@ export function serverMessageToStore(m: ServerChatMessage): ChatMessage {
     siblingIndex: m.sibling_index,
     siblingCount: m.sibling_count,
     siblingSequenceIds: m.sibling_ids,
+    ...(m.focus && { focus: m.focus }),
     ...(m.references?.length > 0 && { references: m.references.map(serverReferenceToStore) }),
     ...(m.citations?.length > 0 && { citations: m.citations.map(serverCitationToStore) }),
     ...(m.trace_steps?.length && {

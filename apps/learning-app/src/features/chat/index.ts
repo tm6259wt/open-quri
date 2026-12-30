@@ -36,6 +36,7 @@ export { InstructorQuestionDetailPanel } from './components/InstructorQuestionDe
 export type { InstructorQuestionDetailItem } from './components/InstructorQuestionDetailPanel'
 export type {
   ChatMessage,
+  MessageFocus,
   InstructorQuestionEntry,
   ToolStep,
   ToolStepStatus,

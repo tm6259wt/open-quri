@@ -1,3 +1,4 @@
+import type { components } from '@quri/contracts/types'
 import { create } from 'zustand'
 import { isAttachableReference, type ScopeRef, type ContextReference } from '../threadContext'
 
@@ -103,6 +104,8 @@ export function generateId(): string {
   })
 }
 
+export type MessageFocus = components['schemas']['MessageFocus']
+
 /** 表示用メッセージ型（サーバーメッセージ + ストリーミング中メッセージ共通） */
 export interface ChatMessage {
   id: string
@@ -114,6 +117,7 @@ export interface ChatMessage {
   siblingIndex?: number | null
   siblingCount?: number | null
   siblingSequenceIds?: string[]
+  focus?: MessageFocus
   references?: ContextReference[]
   feedback?: 'good' | 'bad' | null
   bookmarked?: boolean

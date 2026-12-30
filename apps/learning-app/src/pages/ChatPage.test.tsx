@@ -400,26 +400,42 @@ describe('ChatPage', () => {
     expect(useChatStore.getState().threads.get('thread-edit-props')!.editingMessageId).toBeNull()
   })
 
-  it('onEditSubmit sends parent {type: sequence} with the edited message references', async () => {
-    useChatStore.getState().setMessages('thread-edit-submit', [
-      {
-        id: 'u-1',
-        role: 'user',
-        content: 'original question',
-        timestamp: 1000,
-        sequenceId: 'seq-1',
-        parentSequenceId: 'seq-parent',
-        references: [{ type: 'material', materialId: 'mat-1', label: 'Material 1' }],
-      },
-      {
-        id: 'a-1',
-        role: 'assistant',
-        content: 'original answer',
-        timestamp: 2000,
-        sequenceId: 'seq-1',
-        parentSequenceId: 'seq-parent',
-      },
-    ])
+  it('会話を開き直して質問を編集すると、元の親と添付と選んだ文を送る', async () => {
+    const focus = {
+      type: 'material_passage',
+      material_id: '550e8400-e29b-41d4-a716-446655440000',
+      page_number: 3,
+      text: '選んだ文',
+    }
+    mockApiGet.mockImplementation(async (url: string) => {
+      if (url !== '/v1/threads/{thread_id}') return mockResponse(null)
+      return mockResponse({
+        id: 'thread-edit-submit',
+        title: 'テスト',
+        messages: [
+          {
+            id: 'u-1',
+            role: 'user',
+            content: 'original question',
+            citations: [],
+            sent_at: '2026-01-01T00:00:00Z',
+            sequence_id: 'seq-1',
+            parent_sequence_id: 'seq-parent',
+            references: [{ type: 'material', material_id: 'mat-1' }],
+            focus,
+          },
+          {
+            id: 'a-1',
+            role: 'assistant',
+            content: 'original answer',
+            citations: [],
+            sent_at: '2026-01-01T00:00:01Z',
+            sequence_id: 'seq-1',
+            parent_sequence_id: 'seq-parent',
+          },
+        ],
+      })
+    })
 
     let resolveChat!: (response: Response) => void
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
@@ -464,6 +480,10 @@ describe('ChatPage', () => {
     const body = JSON.parse(await (chatCall![0] as Request).text()) as Record<string, unknown>
     expect(body.thread_id).toBe('thread-edit-submit')
     expect(body.parent).toEqual({ type: 'sequence', sequence_id: 'seq-parent' })
+    expect(body.focus).toEqual(focus)
+    expect(useChatStore.getState().threads.get('thread-edit-submit')?.messages[0].focus).toEqual(
+      focus
+    )
     // label は表示用のクライアント状態で、契約（ContextReference）に無いため送らない
     expect(body.references).toEqual([{ type: 'material', material_id: 'mat-1' }])
 

@@ -326,6 +326,26 @@ class ErrorResponse(BaseModel):
     ] = None
 
 
+class MaterialPassage(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["material_passage"]
+    material_id: UUID
+    page_number: Annotated[int, Field(ge=1)]
+    text: Annotated[str, Field(max_length=2000, min_length=1)]
+
+
+class MessageFocus(RootModel[MaterialPassage]):
+    root: Annotated[
+        MaterialPassage,
+        Field(
+            description="この質問が教材のどこについてのものかを示す。",
+            discriminator="type",
+        ),
+    ]
+
+
 class Type(StrEnum):
     course = "course"
 
@@ -1183,6 +1203,12 @@ class ChatRequest(BaseModel):
             description="このメッセージに添付するコンテキスト参照。クライアントが送る最終集合をそのまま採用する。\nメッセージ編集（parent 指定）時も、引き継ぎたい参照はクライアントが明示的に\nここへ含めて送る（サーバは元 sequence の参照を自動でコピーしない）。\n",
         ),
     ]
+    focus: Annotated[
+        MessageFocus | None,
+        Field(
+            description="この質問で選んだ文。編集時にも送る。対応していない旧サーバーはこの項目を無視する。"
+        ),
+    ] = None
     location: Annotated[
         Location | None,
         Field(description="ユーザーの現在地（AI のコンテキスト補助用）"),
@@ -1212,6 +1238,12 @@ class ChatMessage(BaseModel):
             description="アシスタントメッセージに添付された引用元リスト（userメッセージでは空）",
         ),
     ]
+    focus: Annotated[
+        MessageFocus | None,
+        Field(
+            description="学習者の質問にだけ付く。選択がない場合や古いサーバーからの応答では省略する。"
+        ),
+    ] = None
     references: Annotated[
         list[ContextReference] | None,
         Field(

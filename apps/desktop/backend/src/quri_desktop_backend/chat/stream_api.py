@@ -99,6 +99,8 @@ async def stream_chat(
     thread_repo: ThreadRepoDep,
 ) -> StreamingResponse:
     """チャットストリーミングを実行する（SSE）"""
+    if request.focus is not None:
+        raise HTTPException(status_code=422, detail="Message focus is not supported.")
     domain_scope = _contract_scope_to_domain(request.scope.root if request.scope else None)
     domain_references: tuple[DomainContextReference, ...] = ()
     if request.references:

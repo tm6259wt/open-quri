@@ -306,6 +306,7 @@ export default function ChatPage() {
     setLocalActionError(null)
     sendMessage(text, {
       threadId,
+      focus: target.focus,
       references: target.references ?? [],
       parent:
         target.parentSequenceId != null

@@ -9,7 +9,9 @@ from py_models import (
     ContextReference,
     ContextReference1,
     ContextReference2,
+    MaterialPassage,
     MessageFeedbackType,
+    MessageFocus,
     MessageRole,
     Scope,
     Scope1,
@@ -34,6 +36,7 @@ from quri_chat_core.domain.value_objects.context_reference import MaterialRefere
 from quri_chat_core.domain.value_objects.message_feedback_type import (
     MessageFeedbackType as DomainMessageFeedbackType,
 )
+from quri_chat_core.domain.value_objects.message_focus import MessageFocus as DomainMessageFocus
 from quri_chat_core.domain.value_objects.message_role import MessageRole as DomainMessageRole
 from quri_chat_core.domain.value_objects.scope import CourseScope, LectureScope
 from quri_chat_core.domain.value_objects.scope import Scope as DomainScope
@@ -67,7 +70,7 @@ def _contract_scope_to_domain(scope: Scope | None) -> DomainScope | None:
 def _domain_reference_to_contract(ref: DomainContextReference) -> ContextReference:
     if isinstance(ref, MaterialReference):
         return ContextReference(
-            root=ContextReference1(type="material", material_id=ref.material_id)
+            root=ContextReference1(type="material", material_id=ref.material_id, document_id=None)
         )
     return ContextReference(
         root=ContextReference2(
@@ -75,6 +78,22 @@ def _domain_reference_to_contract(ref: DomainContextReference) -> ContextReferen
             probing_result_id=ref.probing_result_id,  # type: ignore[union-attr]
         )
     )
+
+
+def _focus_to_contract(focus: DomainMessageFocus | None) -> dict[str, MessageFocus]:
+    """ChatMessage に渡す focus。付いていなければ空にして、応答の項目ごと省かせる"""
+    if focus is None:
+        return {}
+    return {
+        "focus": MessageFocus(
+            root=MaterialPassage(
+                type="material_passage",
+                material_id=focus.material_id,
+                page_number=focus.page_number,
+                text=focus.text,
+            )
+        )
+    }
 
 
 def _domain_feedback_to_contract(
@@ -105,7 +124,8 @@ async def list_threads(
     )
 
 
-@router.get("/{thread_id}")
+# 付いていない focus は、null ではなく項目ごと省く。ほかの項目は、既定値のままでも明示して残す
+@router.get("/{thread_id}", response_model_exclude_unset=True)
 async def get_thread(thread_id: UUID, repo: ThreadRepoDep) -> ThreadDetail:
     """スレッド詳細を取得する"""
     thread = await repo.get_thread_by_external_id(ThreadId(value=thread_id), SINGLE_USER)
@@ -163,11 +183,14 @@ async def get_thread(thread_id: UUID, repo: ThreadRepoDep) -> ThreadDetail:
                             material_id=c.material_id,
                             document_type=CitationDocumentType(c.document_type),
                             external_url=AnyUrl(url) if (url := c.external_url()) else None,
+                            document_id=None,
+                            document_locale=None,
                             page_number=c.page_number,
                         )
                         for c in message.citations
                     ],
                     references=[_domain_reference_to_contract(r) for r in message.references],
+                    **_focus_to_contract(message.focus),
                     trace_steps=msg_trace_steps,
                     sent_at=message.sent_at,
                     feedback=_domain_feedback_to_contract(message.feedback),
@@ -189,6 +212,7 @@ async def get_thread(thread_id: UUID, repo: ThreadRepoDep) -> ThreadDetail:
         id=thread.id.value,
         title=thread.title,
         messages=messages,
+        instructor_questions=[],
         current_leaf_sequence_id=(
             thread.current_leaf_sequence_id.value
             if thread.current_leaf_sequence_id is not None

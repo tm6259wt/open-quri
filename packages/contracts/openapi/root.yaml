@@ -1757,6 +1757,10 @@ components:
       $ref: schemas/topics.yaml#/RecommendedTopic
     ErrorResponse:
       $ref: schemas/common.yaml#/ErrorResponse
+    MaterialPassage:
+      $ref: schemas/chat.yaml#/MaterialPassage
+    MessageFocus:
+      $ref: schemas/chat.yaml#/MessageFocus
     ChatRequest:
       $ref: schemas/chat.yaml#/ChatRequest
     UpdateThreadRequest:
