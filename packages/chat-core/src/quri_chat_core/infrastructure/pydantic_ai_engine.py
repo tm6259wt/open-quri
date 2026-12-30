@@ -361,6 +361,7 @@ class PydanticAIChatEngine:
         pending_reasoning_id: str | None = None
         collected_reasoning: dict[str, list[str]] = {}
         emitted_text_length = 0
+        has_visible_text = False
         citation_marker_filter = _CitationMarkerFilter()
         # 図を書かせるときは、回答の図を出す前に見直す（quri#2041 の ADR）
         review_usage = RunUsage()
@@ -387,19 +388,20 @@ class PydanticAIChatEngine:
 
             モデルの応答 1 回ごと、ツールの実行 1 回ごとに呼ばれる。
             """
-            nonlocal pending_reasoning_id, emitted_text_length
+            nonlocal pending_reasoning_id
             # 「教材で確認します。」のような検索の前の文と、検索の後の回答がつながらないように空ける
-            starts_after_text = emitted_text_length > 0
+            needs_break = has_visible_text
 
             async def put_text(content: str) -> None:
-                nonlocal starts_after_text, emitted_text_length
+                nonlocal emitted_text_length, has_visible_text, needs_break
                 emitted_text_length += len(content)
                 filtered = citation_marker_filter.feed(content)
                 if not filtered:
                     return
-                if starts_after_text:
+                has_visible_text = has_visible_text or bool(filtered.strip())
+                if needs_break:
                     filtered = f"\n\n{filtered}"
-                    starts_after_text = False
+                    needs_break = False
                 await event_queue.put(TextDelta(content=filtered))
 
             async for event in events:
