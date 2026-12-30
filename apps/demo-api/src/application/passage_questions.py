@@ -42,11 +42,16 @@ class PassageQuestionRepository(Protocol):
 
 @dataclass
 class _Pending:
-    task: asyncio.Task[str | None]
+    """作っている途中の問い。同じ説明への要求は、同じ作成の結果を待つ。"""
+
     waiters: int = 0
+    # モデルが作り終えたら False
+    writing: bool = True
 
 
 class PassageQuestions:
+    """説明ごとに問いを一つ決めて覚えておく。決めた後は、モデルを呼ばずに同じ結果を返す。"""
+
     def __init__(
         self,
         repo: PassageQuestionRepository,
@@ -58,26 +63,44 @@ class PassageQuestions:
         self._repo = repo
         self._reader = reader
         self._writer = writer
-        self._pending: dict[MessageId, _Pending] = {}
+        self._pending: dict[MessageId, tuple[_Pending, asyncio.Task[str | None]]] = {}
 
     async def get_or_write(self, message_id: MessageId) -> str | None:
-        pending = self._pending.get(message_id)
-        if pending is None:
-            pending = _Pending(asyncio.create_task(self._decide(message_id)))
-            self._pending[message_id] = pending
+        """
+        Returns:
+            問い。出さないと決めたら None
+
+        Raises:
+            MessageNotFoundError: メッセージがない場合
+            NotPassageExplanationError: 選んだ文への説明ではない場合
+            PassageNotFoundError: 教材のページを読めない場合
+            QuestionGenerationError: モデルから結果を得られなかった場合
+        """
+        if message_id not in self._pending:
+            created = _Pending()
+            deciding = asyncio.create_task(self._decide(message_id, created))
+            deciding.add_done_callback(lambda _: self._forget(message_id, created))
+            self._pending[message_id] = (created, deciding)
+        pending, task = self._pending[message_id]
         pending.waiters += 1
         try:
-            # 一人の切断で、同じ説明を待つほかの人の作成まで止めない。
-            return await asyncio.shield(pending.task)
+            # 一人の切断で、同じ説明を待つほかの人の作成まで止めない
+            return await asyncio.shield(task)
         finally:
             pending.waiters -= 1
-            if not pending.waiters:
-                del self._pending[message_id]
-                if not pending.task.done():
-                    pending.task.cancel()
-                    await asyncio.gather(pending.task, return_exceptions=True)
+            # 待つ人がいなくなったら、手元のモデルを次の質問に空ける。
+            # 作り終えた後は捨てる理由がないので、保存と記録を終えさせる
+            if not pending.waiters and pending.writing and not task.done():
+                # 止めている間に来た要求が、止まる作成を待たないように、先に外す
+                self._forget(message_id, pending)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
 
-    async def _decide(self, message_id: MessageId) -> str | None:
+    def _forget(self, message_id: MessageId, pending: _Pending) -> None:
+        if message_id in self._pending and self._pending[message_id][0] is pending:
+            del self._pending[message_id]
+
+    async def _decide(self, message_id: MessageId, pending: _Pending) -> str | None:
         source = await self._repo.get_explanation(message_id)
         if isinstance(source, Decision):
             return source.text
@@ -88,6 +111,7 @@ class PassageQuestions:
             )
         except Exception as exc:
             raise QuestionGenerationError from exc
+        pending.writing = False
         decision = Decision(text)
         await self._repo.save_decision(message_id, decision)
         if self._record:

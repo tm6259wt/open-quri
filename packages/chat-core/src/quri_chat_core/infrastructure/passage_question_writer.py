@@ -23,13 +23,19 @@ _OPEN = re.compile(
     r"\b(what|why|how|which|where|when|who)\b",
     re.IGNORECASE,
 )
+# 英語は、疑問詞が文の中にあっても、この語で始まれば「はい」か「いいえ」で答えられる
+_CLOSED = re.compile(
+    r"\s*(?:do|does|did|is|are|was|were|has|have|had|can|could|will|would|should|may|might|must)\b",
+    re.IGNORECASE,
+)
 _POSITION = re.compile(
     r"[左右](?:側|上|下|端|の|に)|[上下](?:部|段|側|端|の(?:図|表|グラフ|例|写真|イラスト|段落|文章))|"
     r"(?:ページ|図|表|グラフ)の?[左右上下]|中央(?!値)|真ん中|"
     r"\b(?:left|right|top|bottom|middle|center)\b"
     r"(?:[- ](?:hand|side|corner|figure|chart|table|graph|image|example|of|panel|row|column)\b|[.,?!]|$)|"
     r"\b(?:on|at|to|in) (?:the )?(?:left|right|top|bottom|middle|center)\b",
-    re.IGNORECASE,
+    # 「left sideで」のように英語と日本語が続いても、英語の語の終わりを見つける
+    re.IGNORECASE | re.ASCII,
 )
 # 「1 つ目」「3 つのうち」のような 1 桁の数は、教材の値ではなく数え方のことが多いので、調べない
 _NUMBER = re.compile(r"\d+\.\d+|\d{2,}")
@@ -40,7 +46,8 @@ def question_problems(text: str, view: PassageView) -> list[str]:
     text = unicodedata.normalize("NFKC", text).strip()
     problems = []
     last = re.split(r"[。!]|\.(?!\d)", text)[-1]
-    if not (text.endswith("?") and text.count("?") == 1 and _OPEN.search(last)):
+    one_question = text.endswith("?") and text.count("?") == 1
+    if not one_question or not _OPEN.search(last) or _CLOSED.match(last):
         problems.append("Ask one open question about what happens or why, not a yes/no question.")
     if _POSITION.search(text):
         problems.append("Name the case by its words, not its position on the page.")

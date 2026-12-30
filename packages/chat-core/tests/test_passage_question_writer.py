@@ -32,6 +32,8 @@ _VIEW = PassageView(MaterialPassage(uuid4(), 1, "選んだ文"), "教材", (Page
         "27を使うと何が変わりますか？",
         "0.55ならどうなりますか？",
         "Does this change anything?",
+        "Does knowing what was cached change the answer?",
+        "left sideで何が変わりますか？",
         "何が変わりますか？なぜですか？",
     ],
 )
