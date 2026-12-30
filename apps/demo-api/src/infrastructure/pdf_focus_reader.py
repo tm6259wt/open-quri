@@ -71,9 +71,7 @@ class PdfFocusReader:
         pages = tuple(PageText(number, text) for number, text in enumerate(texts, first))
         if isinstance(focus, MaterialRegion):
             try:
-                picture, enlargement = render_pdf_region(
-                    path, focus.page_number, focus.box, long_side=self._long_side
-                )
+                picture, enlargement = render_pdf_region(path, focus.page_number, focus.box)
             except Exception as exc:
                 logger.warning(
                     "囲んだ所の画像を作れません: %s p.%d",

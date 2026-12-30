@@ -475,8 +475,8 @@ async def test_ページをはみ出す範囲や文との同時指定は422(clie
     assert (await _circle(client, ids["slides.pdf"], **changes)).status_code == 422
 
 
-@pytest.mark.parametrize("rotation", [0, 90])
-def test_縦長と回転ページで表示上の左上にある赤い四角を囲む(tmp_path, rotation):
+def _region_pictures(tmp_path, box, draw, rotation=0):
+    """縦長（200×400）の 1 ページに描いた物から、AI に渡す 2 枚を作る"""
     from io import BytesIO
 
     from PIL import Image
@@ -484,39 +484,54 @@ def test_縦長と回転ページで表示上の左上にある赤い四角を�
 
     from src.infrastructure.pdf_file import render_pdf_region
 
-    path = tmp_path / "red.pdf"
+    path = tmp_path / "page.pdf"
     pdf = Canvas(str(path), pagesize=(200, 400))
     pdf.setPageRotation(rotation)
-    pdf.setFillColorRGB(1, 0, 0)
-    pdf.rect(*((40, 20, 80, 40) if rotation else (20, 280, 40, 80)), fill=1, stroke=0)
+    draw(pdf)
     pdf.showPage()
     pdf.save()
-    page, crop = render_pdf_region(path, 1, PageBox(0.1, 0.1, 0.2, 0.2), long_side=1280)
-    with Image.open(BytesIO(page.data)) as framed, Image.open(BytesIO(crop.data)) as enlarged:
-        assert framed.size == (640, 1280)
-        assert framed.getpixel((63, 256)) == (232, 89, 12)
-        assert framed.getpixel((64, 256))[1] < 20
-        assert enlarged.size == (324, 612)
-        assert enlarged.getpixel((0, 0)) == (255, 255, 255)
-        assert enlarged.getpixel((162, 306)) == (255, 0, 0)
+    return [
+        Image.open(BytesIO(picture.data)).convert("RGB")
+        for picture in render_pdf_region(path, 1, PageBox(*box))
+    ]
 
 
-def test_ページ全体を囲んでも四辺に枠が見える(tmp_path):
-    from io import BytesIO
+_ORANGE = (232, 89, 12)
 
-    from PIL import Image
-    from quri_chat_core.domain.value_objects.message_focus import PageBox
 
-    from src.infrastructure.pdf_file import render_pdf_region
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_縦長と回転ページで表示上の左上にある赤い四角を囲む(tmp_path, rotation):
+    def red_square(pdf):
+        pdf.setFillColorRGB(1, 0, 0)
+        pdf.rect(*((40, 20, 80, 40) if rotation else (20, 280, 40, 80)), fill=1, stroke=0)
 
-    path = tmp_path / "white.pdf"
-    pdf = Canvas(str(path), pagesize=(200, 400))
-    pdf.showPage()
-    pdf.save()
-    page, _ = render_pdf_region(path, 1, PageBox(0, 0, 1, 1), long_side=1280)
-    with Image.open(BytesIO(page.data)) as framed:
-        middle = [(0, 640), (639, 640), (320, 0), (320, 1279)]
-        assert [framed.getpixel(point) for point in middle] == [(232, 89, 12)] * 4
+    page, enlarged = _region_pictures(tmp_path, (0.1, 0.1, 0.2, 0.2), red_square, rotation)
+    assert page.size == (640, 1280)
+    assert page.getpixel((63, 256)) == _ORANGE
+    assert page.getpixel((64, 256))[1] < 20
+    assert enlarged.getpixel((enlarged.width // 2, enlarged.height // 2)) == (255, 0, 0)
+
+
+def test_拡大した絵では囲んだ所だけがそのままの色で_枠の外は薄い(tmp_path):
+    def all_red(pdf):
+        pdf.setFillColorRGB(1, 0, 0)
+        pdf.rect(0, 0, 200, 400, fill=1, stroke=0)
+
+    _, enlarged = _region_pictures(tmp_path, (0.4, 0.4, 0.2, 0.2), all_red)
+    middle = enlarged.height // 2
+    row = [enlarged.getpixel((x, middle)) for x in range(enlarged.width)]
+    assert row[0] == row[-1] == (255, 153, 153)
+    assert row[enlarged.width // 2] == (255, 0, 0)
+    assert row.index(_ORANGE) < row.index((255, 0, 0))
+
+
+def test_ページ全体を囲んでも二枚とも四辺に枠が見える(tmp_path):
+    for picture in _region_pictures(tmp_path, (0, 0, 1, 1), lambda _pdf: None):
+        width, height = picture.size
+        x, y = width // 2, height // 2
+        for point in ((1, y), (width - 2, y), (x, 1), (x, height - 2)):
+            # 拡大した絵は、枠を描いた後の縮小で色がわずかに変わる
+            assert picture.getpixel(point) == pytest.approx(_ORANGE, abs=3)
 
 
 async def test_範囲の画像を作れないなら会話を作らず404(client, ids, agent_app):
@@ -553,7 +568,7 @@ async def test_囲んで聞いた会話を開き直して問いを作れる(
             await client.post(f"/v1/messages/{answer['id']}/passage-question")
         ).status_code == 200
         view = writer.write.call_args.kwargs["view"]
-        assert view.picture.height == 2880
+        assert view.picture.height == 1280
         assert max(view.enlargement.width, view.enlargement.height) <= 1280
 
 

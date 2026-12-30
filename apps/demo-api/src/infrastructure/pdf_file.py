@@ -11,6 +11,8 @@ from PIL import Image, ImageDraw
 from quri_chat_core.domain.value_objects.focus_view import PagePicture
 from quri_chat_core.domain.value_objects.message_focus import PageBox
 
+_REGION_SOURCE = 2880
+_REGION_PICTURE = 1280
 # PDFium は異なる文書でも複数のスレッドから同時に呼べない。
 _pdfium_lock = Lock()
 
@@ -60,29 +62,54 @@ def _png(image: Image.Image) -> PagePicture:
 
 
 def render_pdf_region(
-    path: Path, page_number: int, box: PageBox, *, long_side: int
+    path: Path, page_number: int, box: PageBox
 ) -> tuple[PagePicture, PagePicture]:
-    """PDFium が回転を反映した後の画像を使い、表示と同じ座標で切り抜く。"""
-    image = _render(path, page_number, 2880)
-    margin = image.width * 0.012
-    crop = image.crop(
+    """囲んだ所に枠を描いたページと、その所を拡大した絵を返す。回転を反映した後の画像で切り抜く。"""
+    source = _render(path, page_number, _REGION_SOURCE)
+    page = source.copy()
+    page.thumbnail((_REGION_PICTURE, _REGION_PICTURE), Image.Resampling.LANCZOS)
+    _draw_frame(page, box)
+
+    # 拡大した絵にも枠を描いて外を薄くしないと、隣の物まで囲んだ所として説明する。
+    inside = _pixels(box, source)
+    enlarged = Image.blend(source, Image.new(source.mode, source.size, "white"), 0.6)
+    enlarged.paste(source.crop(inside), inside[:2])
+    _draw_frame(enlarged, box)
+    margin = round(source.width * 0.03)
+    left, top, right, bottom = inside
+    enlarged = enlarged.crop(
         (
-            max(0, floor(box.left * image.width - margin)),
-            max(0, floor(box.top * image.height - margin)),
-            min(image.width, ceil((box.left + box.width) * image.width + margin)),
-            min(image.height, ceil((box.top + box.height) * image.height + margin)),
+            max(0, left - margin),
+            max(0, top - margin),
+            min(source.width, right + margin),
+            min(source.height, bottom + margin),
         )
     )
-    crop.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
-    image.thumbnail((long_side, long_side), Image.Resampling.LANCZOS)
-    stroke = max(1, round(image.width / 320))
-    # 線は範囲の外に描く。ページの端まで囲んだ辺は、消えないように端に描く。
-    left = max(0, floor(box.left * image.width) - stroke)
-    top = max(0, floor(box.top * image.height) - stroke)
-    right = min(image.width, ceil((box.left + box.width) * image.width) + stroke)
-    bottom = min(image.height, ceil((box.top + box.height) * image.height) + stroke)
-    # Pillow は線を内側に描き、右端と下端の画素も含む。
-    ImageDraw.Draw(image).rounded_rectangle(
-        (left, top, right - 1, bottom - 1), radius=stroke, outline="#e8590c", width=stroke
+    enlarged.thumbnail((_REGION_PICTURE, _REGION_PICTURE), Image.Resampling.LANCZOS)
+    return _png(page), _png(enlarged)
+
+
+def _pixels(box: PageBox, image: Image.Image) -> tuple[int, int, int, int]:
+    return (
+        floor(box.left * image.width),
+        floor(box.top * image.height),
+        min(image.width, ceil((box.left + box.width) * image.width)),
+        min(image.height, ceil((box.top + box.height) * image.height)),
     )
-    return _png(image), _png(crop)
+
+
+def _draw_frame(image: Image.Image, box: PageBox) -> None:
+    """範囲の外側に枠を描く。ページの端まで囲んだ辺は、消えないように端に描く。"""
+    left, top, right, bottom = _pixels(box, image)
+    stroke = max(1, round(max(image.size) / 320))
+    ImageDraw.Draw(image).rounded_rectangle(
+        (
+            max(0, left - stroke),
+            max(0, top - stroke),
+            min(image.width, right + stroke) - 1,
+            min(image.height, bottom + stroke) - 1,
+        ),
+        radius=stroke,
+        outline="#e8590c",
+        width=stroke,
+    )
