@@ -1,6 +1,6 @@
 export { useChatStore, mapServerTraceSteps } from './stores/chatStore'
 export { hydrateThreadFromServer, mapServerScope } from './threadHydration'
-export { toChatMessageItemFromStore, toChatMessageItemFromServer } from './messageView'
+export { isSameFocus, toChatMessageItemFromStore, toChatMessageItemFromServer } from './messageView'
 export { toOperationError, toStreamingStatus } from './conversationState'
 export type { ChatMessageItem, ChatInstructorQuestionConfig, ChatHistoryItem } from './types'
 export { useChatStream } from './hooks/useChatStream'

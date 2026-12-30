@@ -3,7 +3,9 @@ import { ErrorBoundary } from 'react-error-boundary'
 import { useParams } from 'react-router-dom'
 import ErrorCard from '@/components/ErrorCard'
 import ErrorFallback from '@/components/ErrorFallback'
+import { PassageAskButton, PassageChip } from '@/components/material/passage-ask-button'
 import { MaterialScreen } from '@/components/screen/material/material-screen'
+import { Button } from '@/components/ui/button'
 import { AnnotationsPanel, useMaterialNotes } from '@/features/annotations'
 import { useTranslation } from '@/i18n/messages'
 import { trackEvent } from '@/lib/analytics'
@@ -15,6 +17,7 @@ import { useLayoutStore } from '@/stores/layoutStore'
 import { MaterialChat, type MaterialChatControls } from './material/MaterialChat'
 import { MaterialLeaveConfirmation } from './material/MaterialLeaveConfirmation'
 import { MaterialViewer, type MaterialViewerContent } from './material/MaterialViewer'
+import type { usePassage } from './material/usePassage'
 
 type MaterialWorkspaceProps = {
   materialId: string
@@ -24,6 +27,7 @@ type MaterialWorkspaceProps = {
     course_slug: string
   }
   viewer: MaterialViewerContent
+  passage: ReturnType<typeof usePassage>
   chat: MaterialChatControls
 }
 
@@ -32,11 +36,20 @@ function MaterialWorkspace({
   analyticsContext,
   viewer,
   chat,
+  passage,
 }: Readonly<MaterialWorkspaceProps>) {
+  const t = useTranslation()
+  const { focus, marked } = passage
+  const returnTo = viewer.currentPage && viewer.currentPage !== marked?.pageNumber ? marked : null
   const { chatOpen, toggleChat } = useLayoutStore()
   const isDesktop = useIsDesktop()
   const [notesOpened, setNotesOpened] = useState(false)
   const { annotationViewer, getCurrentPage, goToPage } = viewer
+  const goToPassagePage: typeof goToPage = (page, passage) => {
+    if (!goToPage(page, passage)) return false
+    viewer.onPassagePageChange(page)
+    return true
+  }
   const notes = useMaterialNotes({
     materialId,
     viewer: notesOpened ? annotationViewer : null,
@@ -72,6 +85,28 @@ function MaterialWorkspace({
       {(onClose, closePendingMessage) => (
         <MaterialScreen
           {...chat}
+          selectedPassage={focus}
+          inputPrefix={
+            focus && (
+              <PassageChip page={focus.page_number} text={focus.text} onRemove={passage.clear} />
+            )
+          }
+          placeholder={focus && !passage.asked ? t('material_passage_placeholder') : undefined}
+          emptyMessage={focus && !passage.asked ? t('material_passage_question') : undefined}
+          passageNavigation={
+            viewer.passagePages === null
+              ? undefined
+              : {
+                  materialId,
+                  count: viewer.passagePages,
+                  jump: (origin, page) => {
+                    const place = page === origin.page_number ? passage.placeOf(origin) : undefined
+                    if (!goToPassagePage(page, place)) return
+                    passage.visit(origin)
+                    if (!isDesktop && chatOpen) handleToggleSidePanel()
+                  },
+                }
+          }
           onClose={onClose}
           closePendingMessage={closePendingMessage}
           headerActions={viewer.headerActions}
@@ -83,7 +118,46 @@ function MaterialWorkspace({
             notes.panel && <AnnotationsPanel {...notes.panel} onPageJump={handlePageJump} />
           }
         >
-          {viewer.content}
+          <div className="relative h-full">
+            {viewer.content(
+              viewer.passagePages === null
+                ? {}
+                : {
+                    markedPassage: marked,
+                    renderPassageAction: ({ pageNumber, text, occurrence }) => (
+                      <PassageAskButton
+                        text={text}
+                        onAsk={() => {
+                          window.getSelection()?.removeAllRanges()
+                          viewer.onPassagePageChange(pageNumber)
+                          passage.select(
+                            {
+                              type: 'material_passage',
+                              material_id: materialId,
+                              page_number: pageNumber,
+                              text,
+                            },
+                            occurrence
+                          )
+                          if (!chatOpen) handleToggleSidePanel()
+                        }}
+                      />
+                    ),
+                  }
+            )}
+            {returnTo && (
+              <div className="absolute inset-x-0 bottom-4 z-10 mx-auto w-fit rounded-full shadow-md">
+                <Button
+                  className="tap-target-y"
+                  onClick={() => goToPassagePage(returnTo.pageNumber, returnTo)}
+                >
+                  {t('material_passage_return', {
+                    page: t('material_note_page', { page: returnTo.pageNumber }),
+                  })}
+                </Button>
+              </div>
+            )}
+          </div>
         </MaterialScreen>
       )}
     </MaterialLeaveConfirmation>
@@ -134,11 +208,12 @@ function MaterialContent({ courseSlug, materialId }: { courseSlug: string; mater
     >
       {(viewer) => (
         <MaterialChat
+          materialId={materialId}
           courseSlug={courseSlug}
           lectureSlug={material.lecture_slug}
           materialTitle={selected.title}
         >
-          {(chat) => (
+          {(chat, passage) => (
             <MaterialWorkspace
               key={materialId}
               materialId={materialId}
@@ -149,6 +224,7 @@ function MaterialContent({ courseSlug, materialId }: { courseSlug: string; mater
               }}
               viewer={viewer}
               chat={chat}
+              passage={passage}
             />
           )}
         </MaterialChat>

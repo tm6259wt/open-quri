@@ -1,0 +1,168 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import { passageRange, selectedPassage, type PagePassage } from './pageText'
+import './passage.css'
+
+export type PassageProps = {
+  /** 選択範囲の末尾に出す操作。省略時は文字選択を監視しない。 */
+  renderPassageAction?: (selection: PagePassage) => ReactNode
+  /** 選択解除後も色を付け、拡大時に画面に残す文。 */
+  markedPassage?: PagePassage | null
+}
+
+export function centerPassage(container: HTMLElement, x: number, y: number) {
+  const view = container.getBoundingClientRect()
+  container.scrollTop += y - view.top - view.height / 2
+  container.scrollLeft += x - view.left - view.width / 2
+}
+
+type Anchor = { page: HTMLElement; selection: PagePassage; rect: DOMRect }
+
+function selectionAnchor(root: HTMLElement): Anchor | null {
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return null
+  const passage = selectedPassage(root, selection.getRangeAt(0))
+  if (!passage) return null
+  const { end, ...selected } = passage
+  const page = root.querySelector<HTMLElement>(`[data-page-number="${selected.pageNumber}"]`)
+  if (!page) return null
+  const last = document.createRange()
+  last.setStart(end.node, end.offset)
+  last.setEnd(end.node, end.offset + 1)
+  return { page, selection: selected, rect: last.getBoundingClientRect() }
+}
+
+export function PassageOverlay({
+  root,
+  pageWidth,
+  markedPassage,
+  renderPassageAction,
+}: PassageProps & { root: RefObject<HTMLDivElement | null>; pageWidth?: number }) {
+  const enabled = !!renderPassageAction
+  const [anchor, setAnchor] = useState<Anchor | null>(null)
+  const action = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const container = root.current
+    if (!container || !enabled) return
+    let dragging = false
+    const update = () => {
+      if (!dragging) setAnchor(selectionAnchor(container))
+    }
+    const start = (event: PointerEvent) => {
+      if (action.current?.contains(event.target as Node)) return
+      dragging = true
+      setAnchor(null)
+    }
+    const finish = () => {
+      dragging = false
+      update()
+    }
+    container.addEventListener('pointerdown', start)
+    document.addEventListener('pointerup', finish)
+    document.addEventListener('pointercancel', finish)
+    document.addEventListener('selectionchange', update)
+    return () => {
+      container.removeEventListener('pointerdown', start)
+      document.removeEventListener('pointerup', finish)
+      document.removeEventListener('pointercancel', finish)
+      document.removeEventListener('selectionchange', update)
+    }
+  }, [root, enabled])
+
+  useLayoutEffect(() => {
+    const el = action.current
+    const container = root.current
+    if (!el || !container || !anchor) return
+    const bounds = container.getBoundingClientRect()
+    const page = anchor.page.getBoundingClientRect()
+    const { rect } = anchor
+    const x = Math.max(
+      bounds.left + 6,
+      Math.min(rect.right - el.offsetWidth / 2, bounds.right - el.offsetWidth - 12)
+    )
+    const y =
+      rect.bottom + el.offsetHeight + 12 > bounds.bottom
+        ? rect.top - el.offsetHeight - 8
+        : rect.bottom + 8
+    el.style.left = `${x - page.left}px`
+    el.style.top = `${y - page.top}px`
+  }, [anchor, root])
+
+  const pageNumber = markedPassage?.pageNumber
+  const text = markedPassage?.text
+  const occurrence = markedPassage?.occurrence
+  const position = useRef<{ page: Element; x: number; y: number; visible: boolean } | null>(null)
+  useLayoutEffect(() => {
+    const container = root.current
+    if (!container || !pageNumber || !text) return
+    const page = container.querySelector(`[data-page-number="${pageNumber}"]`)
+    if (!page) return
+    page.classList.add('quri-marked-page')
+    const checkVisibility = () => {
+      const point = position.current
+      if (!point) return
+      const bounds = page.getBoundingClientRect()
+      const view = container.getBoundingClientRect()
+      const x = bounds.left + bounds.width * point.x
+      const y = bounds.top + bounds.height * point.y
+      point.visible = x >= view.left && x <= view.right && y >= view.top && y <= view.bottom
+    }
+    const update = () => {
+      const range = passageRange(page, { text, occurrence })
+      if (!range) return
+      if (globalThis.CSS?.highlights && globalThis.Highlight)
+        CSS.highlights.set('quri-passage', new Highlight(range))
+      const bounds = page.getBoundingClientRect()
+      if (!bounds.height || !bounds.width) return
+      const rect = range.getBoundingClientRect()
+      if (!rect.height) return
+      position.current = {
+        page,
+        x: (rect.left + rect.width / 2 - bounds.left) / bounds.width,
+        y: (rect.top + rect.height / 2 - bounds.top) / bounds.height,
+        visible: false,
+      }
+      checkVisibility()
+    }
+    update()
+    const observer = new MutationObserver(update)
+    observer.observe(page, { subtree: true, childList: true })
+    container.addEventListener('scroll', checkVisibility)
+    return () => {
+      page.classList.remove('quri-marked-page')
+      position.current = null
+      container.removeEventListener('scroll', checkVisibility)
+      observer.disconnect()
+      globalThis.CSS?.highlights?.delete('quri-passage')
+    }
+  }, [root, pageNumber, text, occurrence])
+
+  const previousWidth = useRef(pageWidth)
+  // 文字層は遅れて描き直されるので、変更前の文の位置を新しいページ枠に当てはめる。
+  useLayoutEffect(() => {
+    if (previousWidth.current === pageWidth) return
+    previousWidth.current = pageWidth
+    const point = position.current
+    const container = root.current
+    if (!container || !point?.visible) return
+    const bounds = point.page.getBoundingClientRect()
+    centerPassage(
+      container,
+      bounds.left + bounds.width * point.x,
+      bounds.top + bounds.height * point.y
+    )
+  }, [root, pageWidth])
+
+  return anchor && renderPassageAction
+    ? createPortal(
+        <div
+          ref={action}
+          className="absolute z-10 select-none"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {renderPassageAction(anchor.selection)}
+        </div>,
+        anchor.page
+      )
+    : null
+}

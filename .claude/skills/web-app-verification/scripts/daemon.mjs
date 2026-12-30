@@ -205,10 +205,62 @@ async function saveScreen(page, dir) {
   fs.writeFileSync(path.join(dir, 'screen.txt'), await page.locator('body').ariaSnapshot())
 }
 
+async function selectText(page, text, number) {
+  if (!text.trim() || (number && !/^[1-9]\d*$/.test(number)))
+    throw new Error('文字列とページ番号を確かめてください')
+  const layers = page.locator(
+    number ? 'main [data-page-number="' + number + '"] .textLayer' : 'main .textLayer'
+  )
+  await layers.locator('span').first().waitFor({ state: 'attached', timeout: PDF_TIMEOUT_MS })
+  const points = await layers.evaluateAll((layers, text) => {
+    const normalize = (s) => s.normalize('NFKC').replace(/\s/g, '')
+    const target = normalize(text)
+    for (const layer of layers) {
+      const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
+      const positions = []
+      let source = ''
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (let i = 0; i < node.length; i++) {
+          const char = normalize(node.data[i])
+          source += char
+          for (let j = 0; j < char.length; j++) positions.push({ node, i })
+        }
+      }
+      const start = source.indexOf(target)
+      if (start < 0) continue
+      layer.scrollIntoView({ block: 'center' })
+      function point({ node, i }, fraction) {
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const rect = range.getBoundingClientRect()
+        return {
+          x: rect.left + rect.width * fraction,
+          y: rect.top + rect.height / 2,
+        }
+      }
+      return [point(positions[start], 0.15), point(positions[start + target.length - 1], 0.85)]
+    }
+  }, text)
+  if (!points) throw new Error('PDF に指定した文が見つかりません')
+  const [start, end] = points
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  try {
+    await page.mouse.move(end.x, end.y, { steps: 12 })
+  } finally {
+    await page.mouse.up()
+  }
+  const selected = await page.evaluate(() => window.getSelection().toString())
+  const normalize = (s) => s.normalize('NFKC').replace(/\s/g, '')
+  if (normalize(selected) !== normalize(text)) throw new Error('指定した文を正しく選択できませんでした')
+  return selected
+}
+
 async function ask(page, question, name) {
   const mark = markRecords()
   const askedOn = page.url()
-  await page.getByRole('textbox', { name: /質問/ }).fill(question)
+  await page.locator('[data-slot=prompt-input-textarea]').fill(question)
   const before = await takeScreenshot(page)
   const finishedAnswers = page.locator('[data-slot=chat-message-actions]')
   const errorUnderMessages = page.locator('[data-slot=chat-screen-messages] + :not([data-slot])')
@@ -246,7 +298,7 @@ async function ask(page, question, name) {
   const answer = reason ?? (await reply.innerText())
   saveSummary(dir, [
     `- 質問した画面: ${askedOn}`,
-    `- 質問: ${question}`,
+    `- 質問: ${question || '（選んだ文のまま送信）'}`,
     `- ${reason ? '返事を作れなかった理由' : '画面に出た返事'}（${seconds} 秒）: ${answer}`,
     ...(trace ? [`- AI が探した言葉: ${describeSearches(trace)}`] : []),
   ])
@@ -280,6 +332,7 @@ const commands = {
     return page.url()
   },
   'open-material': ({ page }, [name]) => openMaterial(page, name),
+  'select-text': ({ page }, [text, number]) => selectText(page, text, number),
   ask: ({ page }, [question, name = 'ask']) => ask(page, question, name),
   keep: async ({ page }, [name]) => {
     const dir = createEvidence(name)
