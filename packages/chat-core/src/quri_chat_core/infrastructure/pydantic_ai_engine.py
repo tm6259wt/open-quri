@@ -526,6 +526,8 @@ class PydanticAIChatEngine:
             )
 
         async def _answer() -> AgentRunResult[str]:
+            """画像を受け付けないモデルでも、文字だけで答えさせる"""
+            nonlocal passage
             try:
                 return await _run(passage)
             except ModelHTTPError as exc:
@@ -541,7 +543,8 @@ class PydanticAIChatEngine:
                     self._model.model_name,
                     exc.status_code,
                 )
-                return await _run(replace(passage, picture=None))
+                passage = replace(passage, picture=None)
+                return await _run(passage)
 
         run_task = asyncio.create_task(_answer())
 

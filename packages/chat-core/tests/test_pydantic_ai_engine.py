@@ -1716,8 +1716,10 @@ async def test_画像拒否なら一度だけ文字で再送する(
             raise ModelHTTPError(status, "text-only")
         yield "説明"
 
+    traces = []
     engine = PydanticAIChatEngine(
-        model=FunctionModel(stream_function=respond, model_name="text-only")
+        model=FunctionModel(stream_function=respond, model_name="text-only"),
+        trace_sink=traces.append,
     )
     events = [e async for e in engine.stream_response("質問", (), passage=_pictured_view())]
     assert "".join(e.content for e in events if isinstance(e, TextDelta)) == "説明"
@@ -1725,6 +1727,8 @@ async def test_画像拒否なら一度だけ文字で再送する(
     assert plain == f"{pictured[0]}\n\n{pictured[2]}"
     assert len(caplog.records) == 1
     assert "text-only" in caplog.text and str(status) in caplog.text
+    # 渡さなかった画像を、渡したと記録しない
+    assert traces[0].passage.picture is None
 
 
 @pytest.mark.parametrize(("status", "started"), [(500, False), (400, True)])
