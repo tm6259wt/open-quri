@@ -311,3 +311,21 @@ class TestChatSSEDataSequence:
         # 兄弟はまだ自分だけ（未編集なのでバージョン切替 UI は出ない）
         assert second["siblingCount"] == 1
         assert second["siblingIds"] == [second["sequenceId"]]
+
+
+async def test_選んだ文を含む質問を保存せずに断る(client: AsyncClient) -> None:
+    response = await client.post(
+        "/v1/chat",
+        json={
+            "message": "質問",
+            "request_token": _REQUEST_TOKEN,
+            "focus": {
+                "type": "material_passage",
+                "material_id": _REQUEST_TOKEN,
+                "page_number": 1,
+                "text": "選んだ文",
+            },
+        },
+    )
+    assert response.status_code == 422
+    assert (await client.get("/v1/threads")).json()["threads"] == []

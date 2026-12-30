@@ -1129,6 +1129,20 @@ export interface components {
              */
             error_code?: string | null;
         };
+        /** @description 学習者が教材で選んだ文と、その文があるページ。 */
+        MaterialPassage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "material_passage";
+            /** Format: uuid */
+            material_id: string;
+            page_number: number;
+            text: string;
+        };
+        /** @description この質問が教材のどこについてのものかを示す。 */
+        MessageFocus: components["schemas"]["MaterialPassage"];
         ChatRequest: {
             /**
              * @description ユーザーメッセージ本文
@@ -1173,6 +1187,8 @@ export interface components {
              * @default []
              */
             references: components["schemas"]["ContextReference"][];
+            /** @description この質問で選んだ文。編集時にも送る。対応していない旧サーバーはこの項目を無視する。 */
+            focus?: components["schemas"]["MessageFocus"];
             /** @description ユーザーの現在地（AI のコンテキスト補助用） */
             location?: components["schemas"]["Location"];
         };
@@ -1688,6 +1704,8 @@ export interface components {
              * @default []
              */
             citations: components["schemas"]["Citation"][];
+            /** @description 学習者の質問にだけ付く。選択がない場合や古いサーバーからの応答では省略する。 */
+            focus?: components["schemas"]["MessageFocus"];
             /**
              * @description このメッセージに添付されたコンテキスト参照（userメッセージのみ）
              * @default []

@@ -36,6 +36,7 @@ from quri_chat_core.domain.value_objects.context_reference import (
     ProbingResultReference,
 )
 from quri_chat_core.domain.value_objects.message_feedback_type import MessageFeedbackType
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.parent_ref import (
@@ -698,7 +699,7 @@ class SqliteThreadRepository(ThreadRepository):
     def _insert_message(self, sequence_internal_id: int, message: Message) -> Message:
         # UUID(int=0) はマジック値 → 新規採番（Protocol 互換）
         external_id = uuid4() if message.id.value == UUID(int=0) else message.id.value
-        self._conn.execute(
+        cursor = self._conn.execute(
             "INSERT INTO messages "
             "(external_id, sequence_id, role, content, citations, msg_references, sent_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -712,14 +713,13 @@ class SqliteThreadRepository(ThreadRepository):
                 message.sent_at.isoformat(),
             ),
         )
-        return Message(
-            id=MessageId(value=external_id),
-            role=message.role,
-            content=message.content,
-            sent_at=message.sent_at,
-            references=message.references,
-            citations=message.citations,
-        )
+        if (focus := message.focus) is not None:
+            self._conn.execute(
+                "INSERT INTO message_focus (message_id, material_id, page_number, text) "
+                "VALUES (?, ?, ?, ?)",
+                (cursor.lastrowid, str(focus.material_id), focus.page_number, focus.text),
+            )
+        return replace(message, id=MessageId(value=external_id))
 
     def _add_answer_sync(
         self, thread_external_id: UUID, sequence_id: UUID, answer: Message, trace: Trace | None
@@ -772,8 +772,10 @@ class SqliteThreadRepository(ThreadRepository):
         rows = self._conn.execute(
             """
             SELECT m.sequence_id AS seq_id, m.external_id, m.role, m.content,
-                   m.citations, m.msg_references, m.sent_at, m.feedback_type
+                   m.citations, m.msg_references, m.sent_at, m.feedback_type,
+                   f.material_id, f.page_number, f.text
             FROM messages m
+            LEFT JOIN message_focus f ON f.message_id = m.id
             JOIN sequences s ON m.sequence_id = s.id
             WHERE s.thread_id = ?
             ORDER BY m.sent_at ASC
@@ -789,6 +791,13 @@ class SqliteThreadRepository(ThreadRepository):
                 role=MessageRole(row["role"]),
                 content=row["content"],
                 sent_at=_parse_dt(row["sent_at"]),
+                focus=MaterialPassage(
+                    material_id=UUID(row["material_id"]),
+                    page_number=row["page_number"],
+                    text=row["text"],
+                )
+                if row["material_id"] is not None
+                else None,
                 references=_json_to_references(row["msg_references"]),
                 citations=_json_to_citations(row["citations"], msg_uuid),
                 feedback=MessageFeedbackType(fb_raw) if fb_raw else None,

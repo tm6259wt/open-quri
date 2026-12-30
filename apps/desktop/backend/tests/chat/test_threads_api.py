@@ -84,6 +84,7 @@ class TestGetThread:
         assert data["id"] == thread_id
         assert "messages" in data
         assert len(data["messages"]) == 2  # user + assistant
+        assert all("focus" not in message for message in data["messages"])
         roles = [m["role"] for m in data["messages"]]
         assert "user" in roles
         assert "assistant" in roles

@@ -1,7 +1,7 @@
 import type { components } from '@quri/contracts/types'
 import type { ScopeRef } from './threadContext'
-import { serverCitationToItem } from './messageView'
-import { mapServerTraceSteps, useChatStore, type InstructorQuestionEntry } from './stores/chatStore'
+import { serverMessageToStore } from './lib/server-mappers'
+import { useChatStore, type InstructorQuestionEntry } from './stores/chatStore'
 
 type ServerThread = components['schemas']['ThreadDetail']
 type ServerScope = NonNullable<ServerThread['scope']>
@@ -39,28 +39,7 @@ export function hydrateThreadFromServer(threadId: string, thread: ServerThread):
 
   store.hydrateThread(
     threadId,
-    thread.messages.map((message) => ({
-      id: message.id,
-      role: message.role,
-      content: message.content,
-      timestamp: new Date(message.sent_at).getTime(),
-      feedback: message.feedback,
-      sequenceId: message.sequence_id ?? null,
-      parentSequenceId: message.parent_sequence_id ?? null,
-      siblingIndex: message.sibling_index ?? null,
-      siblingCount: message.sibling_count ?? null,
-      siblingSequenceIds: message.sibling_ids ?? [],
-      ...(message.citations?.length > 0 && {
-        citations: message.citations.map((citation) => ({
-          ...serverCitationToItem(citation),
-          sourceType: citation.source_type,
-          mediaType: citation.media_type,
-        })),
-      }),
-      ...(message.trace_steps?.length && {
-        traceSteps: mapServerTraceSteps(message.trace_steps),
-      }),
-    })),
+    thread.messages.map(serverMessageToStore),
     thread.scope ? mapServerScope(thread.scope) : null,
     (thread.instructor_questions ?? []).map(mapServerInstructorQuestion),
     thread.current_leaf_sequence_id ?? null

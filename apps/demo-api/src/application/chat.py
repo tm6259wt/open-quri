@@ -23,6 +23,7 @@ from quri_chat_core.domain.errors import ThreadNotFoundError
 from quri_chat_core.domain.thread_repository import ThreadRepository
 from quri_chat_core.domain.trace.trace import Trace
 from quri_chat_core.domain.value_objects.context_reference import ContextReference
+from quri_chat_core.domain.value_objects.message_focus import MessageFocus
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.parent_ref import (
@@ -52,6 +53,7 @@ class ChatInput:
     # None=アクティブパス末端を親とする通常送信。SequenceParent はその親→root を文脈に
     # 再生成（第二階層以降の編集）、RootParent は文脈なしで第一階層に作成（第一階層の編集）。
     parent: ParentRef | None = None
+    focus: MessageFocus | None = None
 
 
 class TraceRecorder(Protocol):
@@ -177,6 +179,7 @@ class ChatUseCase:
             content=input_data.message,
             sent_at=datetime.now(UTC),
             references=input_data.references,
+            focus=input_data.focus,
         )
         sequence = await self._repository.add_sequence_with_messages(
             thread_external_id=thread.id,

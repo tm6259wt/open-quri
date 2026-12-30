@@ -7,6 +7,7 @@ from datetime import datetime
 from ..errors import InvalidFeedbackTargetError
 from ..value_objects.context_reference import ContextReference
 from ..value_objects.message_feedback_type import MessageFeedbackType
+from ..value_objects.message_focus import MessageFocus
 from ..value_objects.message_id import MessageId
 from ..value_objects.message_role import MessageRole
 from ..value_objects.source_document import SourceDocument
@@ -27,6 +28,7 @@ class Message:
     references: tuple[ContextReference, ...] = ()
     citations: tuple[SourceDocument, ...] = ()
     feedback: MessageFeedbackType | None = None
+    focus: MessageFocus | None = None
 
     def _ensure_feedback_eligible(self) -> None:
         """フィードバック操作が可能な assistant ロールか検証する。

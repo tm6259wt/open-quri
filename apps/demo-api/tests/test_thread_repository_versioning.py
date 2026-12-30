@@ -5,6 +5,8 @@
 """
 
 import sqlite3
+from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -16,6 +18,7 @@ from quri_chat_core.domain.trace.trace import Trace
 from quri_chat_core.domain.trace.trace_id import TraceId
 from quri_chat_core.domain.trace.trace_step import ThoughtStep
 from quri_chat_core.domain.trace.trace_step_id import TraceStepId
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.parent_ref import RootParent, SequenceParent
@@ -510,3 +513,35 @@ class TestSaveTrace:
         fetched = await repo.get_thread_by_external_id(thread.id, USER)
         assert fetched is not None
         assert fetched.sequences[0].trace is None
+
+
+async def test_選んだ文の表がない会話を開き直して編集前後の質問を読める(
+    tmp_path: Path, chat_db: sqlite3.Connection, repo: SqliteThreadRepository
+) -> None:
+    thread = await repo.create_thread(USER, "編集した会話")
+    original = await repo.add_sequence_with_messages(thread.id, _pair("元の質問", "回答"))
+    edited = await repo.add_sequence_with_messages(
+        thread.id, _pair("編集後", "回答"), parent=RootParent()
+    )
+    # 選んだ文を保存する前の版と同じ構成に戻す。
+    chat_db.execute("DROP TABLE message_focus")
+    chat_db.close()
+
+    with closing(init_chat_db(tmp_path / "chat.sqlite")) as reopened:
+        restored = SqliteThreadRepository(reopened)
+        for sequence in (edited, original):
+            await restored.set_active_sequence(thread.id, sequence.id, USER)
+            found = await restored.get_thread_by_external_id(thread.id, USER)
+            assert found is not None
+            assert found.sequences[0].messages == sequence.messages
+
+
+async def test_質問の保存結果にも選んだ文とページが残る(repo: SqliteThreadRepository) -> None:
+    thread = await repo.create_thread(USER, "選んだ文")
+    question, answer = _pair("質問", "回答")
+    passage = MaterialPassage(material_id=uuid4(), page_number=1, text="選んだ文")
+    sequence = await repo.add_sequence_with_messages(
+        thread.id, (replace(question, focus=passage), answer)
+    )
+    assert sequence.messages[0].focus == passage
+    assert sequence.messages[1].focus is None
