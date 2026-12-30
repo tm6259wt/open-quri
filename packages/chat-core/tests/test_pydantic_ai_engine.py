@@ -1782,7 +1782,8 @@ async def test_囲んだ所の画像は今回だけページと拡大の順に�
             p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)
         )
         assert "orange frame" in info.instructions
-        assert "keyword_search" in info.instructions
+        assert "keyword_search" not in info.instructions
+        assert info.function_tools == []
         thinking.append(info.model_request_parameters.thinking)
         yield "説明"
 

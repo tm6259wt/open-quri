@@ -75,8 +75,9 @@ from quri_chat_core.infrastructure.figure_instructions import (
     figure_capabilities,
 )
 from quri_chat_core.infrastructure.figure_review import FigureBlockReviewer, review_figure
-from quri_chat_core.infrastructure.focus_instructions import passage_rules, region_rules
 from quri_chat_core.infrastructure.focus_prompt import describe_focus, focus_prompt
+from quri_chat_core.infrastructure.passage_instructions import passage_rules
+from quri_chat_core.infrastructure.region_instructions import REGION_RULES
 from quri_chat_core.infrastructure.trace_record import TraceSink, build_trace_record
 
 logger = logging.getLogger(__name__)
@@ -207,8 +208,8 @@ _LANGUAGE_RULE = (
     "For any other language, respond in English."
 )
 _BASE_SYSTEM_PROMPT = _ANSWER_RULES + _LANGUAGE_RULE
-_REGION_SYSTEM_PROMPT = region_rules(_ANSWER_BASIS_TOOL_NAME) + _LANGUAGE_RULE
 _PASSAGE_SYSTEM_PROMPT = passage_rules(_ANSWER_BASIS_TOOL_NAME) + _LANGUAGE_RULE
+_REGION_SYSTEM_PROMPT = REGION_RULES + _LANGUAGE_RULE
 
 
 def _select_cited_blocks(
@@ -365,7 +366,10 @@ class PydanticAIChatEngine:
             self._model,
             instructions=instructions,
             deps_type=AgentRunState,
-            tools=[*tools, *self._extra_tools, record_answer_basis],
+            # 検索の要らない説明にツールを渡すと、使わないように頼んでも検索する
+            tools=[]
+            if isinstance(focus_view, RegionView)
+            else [*tools, *self._extra_tools, record_answer_basis],
             capabilities=list(self._capabilities),
         )
 
