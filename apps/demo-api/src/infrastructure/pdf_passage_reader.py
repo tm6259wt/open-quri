@@ -37,9 +37,11 @@ class PdfPassageReader:
             raise PassageNotFoundError
         first = max(1, passage.page_number - _PAGES_BEFORE)
         try:
-            texts = read_pdf_pages(
-                self._file(row["file_name"]), first=first, last=passage.page_number + _PAGES_AFTER
-            )
+            # 置き場所の外を指すファイル名やリンクは開かない
+            path = (self._materials_dir / row["file_name"]).resolve(strict=True)
+            if not path.is_relative_to(self._materials_dir):
+                raise PdfReadError(f"教材の置き場所の外にあります: {path}")
+            texts = read_pdf_pages(path, first=first, last=passage.page_number + _PAGES_AFTER)
         except (OSError, PdfReadError) as exc:
             # 索引にはあるのに開けないのは、置き場所の設定か PDF の問題なので、起動した人に知らせる
             logger.warning("教材の PDF を読めません: %s", row["file_name"], exc_info=True)
@@ -48,10 +50,3 @@ class PdfPassageReader:
             raise PassageNotFoundError
         pages = tuple(PageText(number, text) for number, text in enumerate(texts, first))
         return PassageView(passage, row["title"], pages)
-
-    def _file(self, file_name: str) -> Path:
-        """教材の置き場所の外を指すファイル名やリンクは開かない"""
-        path = (self._materials_dir / file_name).resolve(strict=True)
-        if not path.is_relative_to(self._materials_dir):
-            raise PassageNotFoundError
-        return path

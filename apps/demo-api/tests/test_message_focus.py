@@ -158,13 +158,18 @@ async def test_ない教材への質問は会話を作らず404(client: AsyncCli
     _assert_nothing_saved(agent_app)
 
 
-async def test_教材の置き場所の外を指すリンクは開かない(
-    client: AsyncClient, agent_app: FastAPI, ids: dict[str, str], materials_dir: Path
+async def test_教材の置き場所の外を指すリンクは開かず404でログに理由を残す(
+    client: AsyncClient,
+    agent_app: FastAPI,
+    ids: dict[str, str],
+    materials_dir: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     link = materials_dir / "slides.pdf"
     link.symlink_to(link.rename(materials_dir.parent / "outside.pdf"))
     response = await _ask(client, ids["slides.pdf"])
     assert response.status_code == 404
+    assert "slides.pdf" in caplog.text
     _assert_nothing_saved(agent_app)
 
 
