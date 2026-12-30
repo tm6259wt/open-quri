@@ -209,6 +209,8 @@ type EventMap = {
   material_view: MaterialViewParams
   material_link_open: MaterialLinkOpenParams
   material_download: MaterialDownloadParams
+  passage_question_shown: { material_id: string; course_slug: string }
+  passage_question_skipped: { material_id: string; course_slug: string }
   chat_message_send: ChatMessageSendParams
   chat_message_edit_submit: ChatMessageEditSubmitParams
   quiz_start: QuizStartParams

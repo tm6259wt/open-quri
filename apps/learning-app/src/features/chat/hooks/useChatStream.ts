@@ -159,7 +159,8 @@ export function useChatStream(trackingThreadId?: string) {
         messages: ChatMessage[]
         currentLeafSequenceId: string | null
         editMessageId: string
-      } | null
+      } | null,
+      onAnswerFinished?: (threadId: string, messageId: string) => void
     ) => {
       // data-sequence 受信後はサーバー保存済みなので、後続のエラーでは編集の楽観置換を戻さない
       let shouldRollbackEdit = false
@@ -323,6 +324,14 @@ export function useChatStream(trackingThreadId?: string) {
                     }
                   }
                   store.finalizeTraceSteps(key)
+                  if (
+                    event.reason === 'stop' &&
+                    receivedSequenceMetadata &&
+                    !receivedError &&
+                    pendingAssistantMessageId
+                  ) {
+                    onAnswerFinished?.(key, pendingAssistantMessageId)
+                  }
                 }
               } catch (e) {
                 console.error('SSE JSON パース失敗:', e)
@@ -409,6 +418,7 @@ export function useChatStream(trackingThreadId?: string) {
         references?: ContextReference[]
         parent?: components['schemas']['Parent']
         editMessageId?: string
+        onAnswerFinished?: (threadId: string, messageId: string) => void
         onThreadConfirmed?: (realThreadId: string) => void
       }
     ): string => {
@@ -501,7 +511,14 @@ export function useChatStream(trackingThreadId?: string) {
       }
 
       // SSE ストリーミングをバックグラウンドで開始（await しない）
-      streamInBackground(currentKey, body, controller, options?.onThreadConfirmed, editRollback)
+      streamInBackground(
+        currentKey,
+        body,
+        controller,
+        options?.onThreadConfirmed,
+        editRollback,
+        options?.onAnswerFinished
+      )
 
       return requestToken
     },

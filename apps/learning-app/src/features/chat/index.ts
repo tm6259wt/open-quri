@@ -3,6 +3,7 @@ export { hydrateThreadFromServer, mapServerScope } from './threadHydration'
 export { isSameFocus, toChatMessageItemFromStore, toChatMessageItemFromServer } from './messageView'
 export { toOperationError, toStreamingStatus } from './conversationState'
 export type { ChatMessageItem, ChatInstructorQuestionConfig, ChatHistoryItem } from './types'
+export { usePassageQuestion } from './hooks/usePassageQuestion'
 export { useChatStream } from './hooks/useChatStream'
 export { useRenameThread } from './hooks/useRenameThread'
 export {

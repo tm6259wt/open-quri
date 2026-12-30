@@ -23,6 +23,11 @@ learning-app は環境変数から接続先を解決します（`src/lib/apiMode
 pnpm dev          # http://localhost:5173（VITE_API_BASE_URL 未設定なら MSW モック）
 ```
 
+「LRU で何を捨てるか」の 3 ページ目で文を選び、「この文を聞く」から送信します。
+説明のあとに「教材の例で考えてみる」が出たら、入力欄から質問を続けられます。
+「スキップ」で問いをたたみ、「もう一度見る」で開き直せます。
+1 ページ目を選ぶと、問いが出ない場合を試せます。
+
 ### ローカル demo-api モード（open-quri の RAG agent に接続）
 
 `apps/demo-api` を配布索引（`index.sqlite`）で起動したうえで、learning-app を
@@ -140,6 +145,8 @@ trackEvent('material_view', {
 | `material_view` | 教材詳細画面 (`MaterialPage`) で教材を内部ビューアで閲覧した時 |
 | `material_link_open` | 外部リンク教材をクリックして開こうとした時 |
 | `chat_message_send` | AI チャットでメッセージを送信した時。教材ページでは、選んだ文を付けたかを `has_passage` で記録する |
+| `passage_question_shown` | 教材で選んだ文の説明に、新しい問いが届いた時。教材 ID と講座の slug だけを記録する |
+| `passage_question_skipped` | 教材の問いをスキップした時。教材 ID と講座の slug だけを記録する |
 | `quiz_start` | 理解度チェックを開始した時 |
 | `quiz_answer` | 理解度チェックで問に回答またはスキップした時 |
 | `quiz_submit` | 理解度チェックの回答をサーバーへ提出し成功した時 |

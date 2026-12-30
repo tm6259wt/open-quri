@@ -8,6 +8,7 @@ export type ChatMessageItem = {
   role: 'user' | 'assistant' | 'instructor_question_status'
   content: string
   focus?: MessageFocus
+  passageQuestion?: string
   citations?: CitationSourceItem[]
   /** 当該ユーザーが付けたフィードバック。null/未定義は未選択。 */
   feedback?: 'good' | 'bad' | null

@@ -5,6 +5,7 @@ import {
   CitationPreviewDialog,
   hydrateThreadFromServer,
   useChatStream,
+  usePassageQuestion,
   useChatStore,
   useInstructorQuestionFlow,
   useMessageFeedback,
@@ -27,6 +28,7 @@ import { usePassage } from './usePassage'
 export type MaterialChatControls = Pick<
   MaterialScreenProps,
   | 'messages'
+  | 'passageQuestions'
   | 'isLoading'
   | 'error'
   | 'operationError'
@@ -59,6 +61,7 @@ function threadIdOf(activeThread: ActiveThread | null) {
 type MaterialChatProps = {
   /** 会話を続けたまま別の教材を開いたときに選択を解除する。 */
   materialId: string
+  passageHelpEnabled: boolean
   courseSlug: string
   lectureSlug?: string | null
   materialTitle: string
@@ -66,6 +69,7 @@ type MaterialChatProps = {
 }
 
 export function MaterialChat({
+  passageHelpEnabled,
   materialId,
   courseSlug,
   lectureSlug,
@@ -177,6 +181,7 @@ export function MaterialChat({
   }, [thread?.messages, serverThread?.messages, instructorQuestions])
 
   const passage = usePassage(materialId, messages)
+  const questions = usePassageQuestion(materialId, courseSlug)
   const handleSubmit = (text: string) => {
     // ストア未復元のまま送信すると既存スレッドへの追記が新規作成になる。
     ensureStoreThread()
@@ -200,6 +205,7 @@ export function MaterialChat({
           },
       references,
       focus: passage.focus,
+      onAnswerFinished: questions.beginSend(passageHelpEnabled && !!passage.focus),
       onThreadConfirmed: (realThreadId) => setActiveThread({ kind: 'confirmed', id: realThreadId }),
     })
     // chat_message_send: クリック時即送信（SSE 確定前）
@@ -234,6 +240,7 @@ export function MaterialChat({
 
   const chat: MaterialChatControls = {
     messages,
+    passageQuestions: questions.controls,
     isLoading,
     error,
     operationError: toOperationError(
@@ -253,6 +260,7 @@ export function MaterialChat({
     // 詳細選択を残すとチャット切替後も前の詳細パネルが開き続ける。
     onNewChat: () => {
       setActiveThread(null)
+      questions.changeChat()
       passage.changeChat()
       clearDetailSelection()
     },
@@ -260,6 +268,7 @@ export function MaterialChat({
     allChats: scopedChats,
     onChatClick: (thread) => {
       setActiveThread({ kind: 'confirmed', id: thread.id })
+      questions.changeChat()
       passage.changeChat()
       clearDetailSelection()
     },

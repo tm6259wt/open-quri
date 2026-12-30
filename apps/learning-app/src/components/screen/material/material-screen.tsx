@@ -31,6 +31,7 @@ export type MaterialChatProps = Partial<
     | 'emptyMessage'
     | 'inputPrefix'
     | 'passageNavigation'
+    | 'passageQuestions'
     | 'onCitationClick'
     | 'onFeedback'
     | 'pendingFeedbackMessageIds'

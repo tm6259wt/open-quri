@@ -118,6 +118,7 @@ export interface ChatMessage {
   siblingCount?: number | null
   siblingSequenceIds?: string[]
   focus?: MessageFocus
+  passageQuestion?: string
   references?: ContextReference[]
   feedback?: 'good' | 'bad' | null
   bookmarked?: boolean
@@ -187,6 +188,7 @@ interface ChatState {
   removeLastEmptyAssistantMessage: (key: string) => void
   /** 指定メッセージのフィードバックを更新する。存在しない場合は no-op。 */
   setMessageFeedback: (key: string, messageId: string, feedback: 'good' | 'bad' | null) => void
+  setPassageQuestion: (key: string, messageId: string, text: string) => void
   setThreadError: (key: string, error: string | null) => void
   setVersionStateIsStale: (key: string, isStale: boolean) => void
   setVersionSwitchIsPending: (key: string, isPending: boolean) => void
@@ -259,6 +261,23 @@ function withTraceSettled(entry: ThreadEntry, steps: TraceStepItem[]): ThreadEnt
         ]
       : entry.messages
   return { ...entry, messages, toolSteps: [], traceDraft: [], streamingPhase: null }
+}
+
+function updateMessage(
+  state: ChatState,
+  key: string,
+  messageId: string,
+  patch: Pick<ChatMessage, 'feedback' | 'passageQuestion'>
+) {
+  const entry = state.threads.get(key)
+  if (!entry) return state
+  const index = entry.messages.findIndex((m) => m.id === messageId)
+  if (index === -1) return state
+  const nextMessages = entry.messages.slice()
+  nextMessages[index] = { ...nextMessages[index], ...patch }
+  const next = new Map(state.threads)
+  next.set(key, { ...entry, messages: nextMessages })
+  return { threads: next }
 }
 
 export const useChatStore = create<ChatState>()((set) => ({
@@ -492,17 +511,11 @@ export const useChatStore = create<ChatState>()((set) => ({
   },
 
   setMessageFeedback: (key: string, messageId: string, feedback: 'good' | 'bad' | null) => {
-    set((state) => {
-      const entry = state.threads.get(key)
-      if (!entry) return state
-      const index = entry.messages.findIndex((m) => m.id === messageId)
-      if (index === -1) return state
-      const nextMessages = entry.messages.slice()
-      nextMessages[index] = { ...nextMessages[index], feedback }
-      const next = new Map(state.threads)
-      next.set(key, { ...entry, messages: nextMessages })
-      return { threads: next }
-    })
+    set((state) => updateMessage(state, key, messageId, { feedback }))
+  },
+
+  setPassageQuestion: (key, messageId, passageQuestion) => {
+    set((state) => updateMessage(state, key, messageId, { passageQuestion }))
   },
 
   setThreadError: (key: string, error: string | null) => {

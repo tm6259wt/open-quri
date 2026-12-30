@@ -149,8 +149,9 @@ describe('useChatStream', () => {
 
     const { result } = renderHook(() => useChatStream(), { wrapper: TestWrapper })
 
+    const onAnswerFinished = vi.fn()
     act(() => {
-      result.current.sendMessage('テスト質問')
+      result.current.sendMessage('テスト質問', { onAnswerFinished })
     })
 
     // 送信直後にユーザーメッセージがstoreに存在
@@ -159,6 +160,7 @@ describe('useChatStream', () => {
     expect(entry.messages[0].content).toBe('テスト質問')
 
     await waitForStreamComplete('server-thread-1')
+    expect(onAnswerFinished).toHaveBeenCalledWith('server-thread-1', 'assistant-msg')
     // confirmThread でスレッドがリネームされていること
     expect(useChatStore.getState().threads.has('server-thread-1')).toBe(true)
     // 成功系 helper は start を配信するため、assistant message が追加され error は残らない

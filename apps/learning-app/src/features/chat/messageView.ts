@@ -43,6 +43,7 @@ export function toChatMessageItemFromStore(m: StoreChatMessage): ChatMessageItem
     role: m.role,
     content: m.content,
     ...(m.focus && { focus: m.focus }),
+    ...(m.passageQuestion && { passageQuestion: m.passageQuestion }),
     feedback: m.feedback ?? null,
     ...(m.sequenceId != null && {
       sequenceId: m.sequenceId,
@@ -64,6 +65,7 @@ export function toChatMessageItemFromServer(m: ServerChatMessage): ChatMessageIt
     role: m.role,
     content: m.content,
     ...(m.focus && { focus: m.focus }),
+    ...(m.passage_question && { passageQuestion: m.passage_question.text }),
     feedback: m.feedback,
     ...(m.sequence_id != null && {
       sequenceId: m.sequence_id,

@@ -24,6 +24,7 @@ interface ChatRequestBody {
 // --- インメモリ state ---
 
 interface StoredMessage {
+  passage_question?: components['schemas']['PassageQuestion']
   focus?: components['schemas']['MessageFocus']
   id: string
   role: 'user' | 'assistant'
@@ -225,6 +226,27 @@ function activePathMessages(thread: StoredThread): StoredMessage[] {
   ])
 }
 
+function replyToChat(body: ChatRequestBody, previous?: StoredMessage) {
+  if (previous?.passage_question && body.message.includes('トークン')) {
+    return {
+      response:
+        'トークンは、言語モデルが文を読み書きするときの単位です。単語の一部や記号が一つのトークンになることもあります。',
+    }
+  }
+  if (previous?.passage_question && /[ABＡＢ]|答え/.test(body.message)) {
+    return {
+      response:
+        'E が来たら B を捨てます。p.2 の図では A は 1 分前、B は 20 分前に使いました。D を入れたあとも、最後に使ってから最も時間がたっているのは B です。',
+    }
+  }
+  return body.focus
+    ? {
+        response:
+          'p.2 の図では、最後に使ったのがいちばん前なのは C です。そこで C を捨てて D を入れます。次に E が来たときも、残っている物を最後に使った時刻で比べます。',
+      }
+    : getMockResponse(body.message)
+}
+
 /** SSE は Vercel AI SDK Data Stream Protocol 準拠で、SSOT は packages/contracts/sse/ */
 export const chatHandlers = [
   // スレッド一覧取得
@@ -417,6 +439,19 @@ export const chatHandlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
+  http.post('/v1/messages/:message_id/passage-question', async ({ params, request }) => {
+    const located = findMessage(String(params.message_id))
+    if (!located?.focus) return new HttpResponse(null, { status: 404 })
+    await mswDelay(2000)
+    if (request.signal.aborted || located.focus.page_number === 1)
+      return new HttpResponse(null, { status: 204 })
+    const question = {
+      text: 'D を入れたあと、ほかの物を使わずに E が来ました。A と B のどちらを捨てますか？',
+    }
+    located.message.passage_question = question
+    return HttpResponse.json(question)
+  }),
+
   // チャットストリーミング
   http.post('/v1/chat', async ({ request }) => {
     const body = (await request.json()) as ChatRequestBody
@@ -448,13 +483,6 @@ export const chatHandlers = [
       threads.set(threadId, thread)
     }
 
-    // メッセージ内容に基づいてモック回答を取得
-    const mockResponse = body.focus
-      ? {
-          response:
-            'p.2 の図では、最後に使ったのがいちばん前なのは C です。そこで C を捨てて D を入れます。次に E が来たときも、残っている物を最後に使った時刻で比べます。',
-        }
-      : getMockResponse(body.message)
     const sequenceId = crypto.randomUUID()
     if (body.parent?.type === 'sequence' && !findSequence(thread, body.parent.sequence_id)) {
       return HttpResponse.json({ detail: 'Sequence not found' }, { status: 404 })
@@ -465,6 +493,10 @@ export const chatHandlers = [
         : body.parent.type === 'sequence'
           ? body.parent.sequence_id
           : null
+    const previous = parentSequenceId
+      ? findSequence(thread, parentSequenceId)?.assistant_message
+      : undefined
+    const mockResponse = replyToChat(body, previous)
     const references = body.references ?? []
 
     // アシスタントメッセージ保存（SSE の messageId と同じ ID を使うことで feedback API と整合）
@@ -664,12 +696,14 @@ export const chatHandlers = [
   }),
 ]
 
-function findMessage(messageId: string): { message: StoredMessage } | null {
+function findMessage(
+  messageId: string
+): { message: StoredMessage; focus?: StoredMessage['focus'] } | null {
   for (const thread of threads.values()) {
     for (const sequence of thread.sequences) {
       if (sequence.user_message.id === messageId) return { message: sequence.user_message }
       if (sequence.assistant_message.id === messageId)
-        return { message: sequence.assistant_message }
+        return { message: sequence.assistant_message, focus: sequence.user_message.focus }
     }
   }
   return null

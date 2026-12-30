@@ -1111,6 +1111,40 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(chatStream.sent.mock.calls[0][1].focus).toBeUndefined()
   })
 
+  it('説明の問いをキーボードでスキップして開き直せる', async () => {
+    mockApiGet.mockImplementation(async (url: string) =>
+      mockResponse(
+        url === '/v1/materials/{material_id}'
+          ? { ...mockMaterial, passage_help_enabled: true }
+          : null
+      )
+    )
+    renderMaterialPage()
+    fireEvent.click(await screen.findByText('この文を聞く'))
+    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    const { focus, onAnswerFinished } = chatStream.sent.mock.calls[0][1]
+    act(() =>
+      useChatStore.getState().setMessages('mock-request-token', [
+        { id: '1', role: 'user', content: '質問', timestamp: 1, focus },
+        { id: '2', role: 'assistant', content: '説明', timestamp: 2 },
+      ])
+    )
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ text: '何が残る？' }))
+    await act(() => onAnswerFinished('mock-request-token', '2'))
+    expect(screen.getByText('何が残る？')).toBeVisible()
+    expect(
+      screen.getByPlaceholderText('思ったことを書く（「答えを見せて」でもよい）')
+    ).toBeVisible()
+    const skip = screen.getByRole('button', { name: 'スキップ' })
+    skip.focus()
+    const user = userEvent.setup()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: 'もう一度見る' })).toHaveFocus()
+    expect(screen.queryByText('何が残る？')).toBeNull()
+    await user.keyboard(' ')
+    expect(screen.getByText('何が残る？')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'スキップ' })).toHaveFocus()
+  })
   it('空のまま質問できるのは最初だけで、回答後の札は新規チャットで消える', async () => {
     mockApiGet.mockImplementation(async (url: string) =>
       mockResponse(
