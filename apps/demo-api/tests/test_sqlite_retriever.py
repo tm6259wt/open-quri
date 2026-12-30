@@ -1,10 +1,12 @@
 """SqliteKeywordRetriever / SqliteVectorRetriever のテスト"""
 
+import asyncio
 import sqlite3
 from pathlib import Path
 
 import pytest
 
+from src.infrastructure.catalog_query_service import CatalogQueryService
 from src.infrastructure.index_builder import block_uuid, material_uuid
 from src.infrastructure.index_db import (
     EmbeddingModel,
@@ -166,6 +168,29 @@ class TestSqliteVectorRetriever:
 
 
 class TestConnectIndex:
+    async def test_同じ接続で並行して読んでも教材の詳細と検索結果が混ざらない(
+        self, index_conn: sqlite3.Connection
+    ) -> None:
+        catalog = CatalogQueryService(index_conn, public_base_url="http://localhost")
+        keyword = SqliteKeywordRetriever(index_conn)
+        vector = SqliteVectorRetriever(index_conn, FakeEmbedder())
+
+        async def check(course: str, lecture: str, filename: str, query: str) -> None:
+            expected = material_uuid(course, lecture, filename)
+            detail, matches, similar = await asyncio.gather(
+                catalog.get_material(expected),
+                keyword.search(query),
+                vector.search(query, course, lecture),
+            )
+            assert detail is not None and detail.id == expected
+            assert [block.material_id for block in matches] == [expected]
+            assert [block.material_id for block in similar] == [expected]
+
+        async with asyncio.TaskGroup() as group:
+            for _ in range(150):
+                group.create_task(check("ml-basics", "cv", "cnn.txt", "画像認識"))
+                group.create_task(check("stats", "prob", "prob.txt", "ベイズ"))
+
     def test_索引ファイルが存在しない場合は作り方を案内するエラーになる(
         self, tmp_path: Path
     ) -> None:
