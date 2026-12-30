@@ -31,8 +31,6 @@ _VIEW = PassageView(
         "What changes on the left?",
         "How does the top chart change?",
         "What changes on the bottom right?",
-        "27を使うと何が変わりますか？",
-        "0.55ならどうなりますか？",
         "Does this change anything?",
         "Does knowing what was cached change the answer?",
         "left sideで何が変わりますか？",
@@ -42,14 +40,14 @@ _VIEW = PassageView(
         "このページの図では「春は曙。夏は夜」のあとを予測します。何が変わりますか？",
     ],
 )
-def test_閉じた問いや位置や文字にない数と引用を戻す(text):
+def test_閉じた問いや位置や文字にない引用を戻す(text):
     assert question_problems(text, _VIEW, "説明")
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "12を0.5にすると、どうなりますか？",
+        "12を0.55にすると、どうなりますか？",
         "1つ目の例を外すと、何が変わりますか？",
         "外れた値を足すと、中央値はどう変わりますか？",
         "上昇すると何が変わりますか？",
@@ -66,7 +64,7 @@ def test_閉じた問いや位置や文字にない数と引用を戻す(text):
         "Is it still the same? Explain why.",
     ],
 )
-def test_本文にある数と引用を使う開いた問いは通す(text):
+def test_作った数や本文にある引用を使う開いた問いは通す(text):
     assert not question_problems(text, _VIEW, "説明")
 
 
