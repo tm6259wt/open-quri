@@ -93,6 +93,23 @@ def _model(replies, calls):
     return FunctionModel(respond)
 
 
+async def test_作るときと照らすときで最後のメッセージより前を変えない():
+    heads = []
+
+    def respond(messages, info):
+        sent = [part.content for message in messages[:-1] for part in message.parts]
+        heads.append((info.instructions, info.output_tools, sent))
+        kind = "Question" if len(heads) == 1 else "Fine"
+        tool = next(tool for tool in info.output_tools if tool.name.endswith(f"_{kind}"))
+        args = {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}
+        return ModelResponse(parts=[ToolCallPart(tool.name, args if kind == "Question" else {})])
+
+    writer = PydanticAIPassageQuestionWriter(FunctionModel(respond))
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
+    write, check = heads
+    assert write == check
+
+
 async def test_二回作り直しても指摘が残れば出さない():
     calls = []
     replies = [
