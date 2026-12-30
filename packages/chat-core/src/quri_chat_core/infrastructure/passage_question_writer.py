@@ -19,14 +19,11 @@ from pydantic_ai.settings import ModelSettings
 from quri_chat_core.domain.value_objects.passage_view import PassageView
 from quri_chat_core.infrastructure.passage_prompt import passage_prompt
 
-_OPEN = re.compile(
-    r"何|なに|どう|どの|どれ|どちら|どんな|どこ|なぜ|いつ|いくつ|"
-    r"\b(what|why|how|which|where|when|who)\b",
-    re.IGNORECASE,
-)
+_JAPANESE = re.compile(r"[ぁ-んァ-ヶ]")
+_OPEN = re.compile(r"何|なに|どう|どの|どれ|どちら|どんな|どこ|なぜ|いつ|いくつ")
 # 英語は、疑問詞が文の中にあっても、この語で始まれば「はい」か「いいえ」で答えられる
 _CLOSED = re.compile(
-    r"\s*(?:do|does|did|is|are|was|were|has|have|had|can|could|will|would|should|may|might|must)\b",
+    r"(?:do|does|did|is|are|was|were|has|have|had|can|could|will|would|should|may|might|must)\b",
     re.IGNORECASE,
 )
 _ASKS_WHY = re.compile(r"理由|なぜ|\b(?:why|reasons?)\b", re.IGNORECASE)
@@ -40,7 +37,7 @@ _POSITION = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 # 「。」を含む引用や小数の途中では、文を切らない
-_SENTENCE = re.compile(r"(?:「[^「」]*」|\.(?=\d)|[^。?!.])+[。?!.]?")
+_SENTENCE = re.compile(r"(?:「[^「」]*」|\.(?=\d)|[^。?؟!.])+[。?؟!.]?")
 # 「これを「失敗」とまとめたら」のような、問いの側の言葉は教材にない。教材の言葉だと言っている引用だけを調べる
 _ABOUT_PAGE = re.compile(r"ページ|図|表|式|グラフ")
 _QUOTE = re.compile(r"「([^「」]+)」")
@@ -75,18 +72,27 @@ def question_problems(text: str, view: PassageView, explanation: str) -> list[st
 
 
 def _asks_to_think(text: str) -> bool:
-    """問いが 1 つで、「はい」や「いいえ」では答えられないか。理由も聞いていれば、閉じた問いでもよい。"""
+    """問いが 1 つで、「はい」や「いいえ」では答えられないか。理由も聞いていれば、閉じた問いでもよい。
+
+    閉じた問いだと言えるのは、日本語と英語だけである。ほかの言語の問いは、照らす呼び出しに任せる。
+    """
     sentences = [sentence.strip() for sentence in _SENTENCE.findall(text)]
     asked = [
         sentence
         for sentence in sentences
-        if re.search(r"(?:\?|か。?)$", sentence) and not _ASKS_WHY.search(sentence)
+        if re.search(r"(?:[?؟]|か。?)$", sentence) and not _ASKS_WHY.search(sentence)
     ]
     if len(asked) > 1:
         return False
     if sentences and _ASKS_WHY.search(sentences[-1]):
         return True
-    return bool(asked and _OPEN.search(asked[0]) and not _CLOSED.match(asked[0]))
+    return bool(asked) and not _is_closed(asked[0])
+
+
+def _is_closed(question: str) -> bool:
+    if _JAPANESE.search(question):
+        return not _OPEN.search(question)
+    return bool(_CLOSED.match(question))
 
 
 def _letters(text: str) -> str:

@@ -37,6 +37,8 @@ _VIEW = PassageView(
         "何が変わりますか？どちらが大きいですか？",
         "何が変わるかを考えてください。",
         "長くすると、同じになるでしょうか。",
+        "長くしたら、同じだと思う？",
+        "Que se passe-t-il ? Lequel est le plus grand ?",
         "このページの図では「春は曙。夏は夜」のあとを予測します。何が変わりますか？",
     ],
 )
@@ -62,6 +64,10 @@ def test_閉じた問いや位置や文字にない引用を戻す(text):
         "何が変わりますか？なぜですか？",
         "長くしたら、同じと言えますか。理由も説明してください。",
         "Is it still the same? Explain why.",
+        "¿Qué pasa si se duplica? Explica por qué.",
+        "Que se passe-t-il si on double la longueur ?",
+        "ماذا يحدث إذا تضاعف الطول؟ اشرح السبب.",
+        "लंबाई दोगुनी करने पर क्या होगा? कारण भी लिखिए।",
     ],
 )
 def test_作った数や本文にある引用を使う開いた問いは通す(text):
