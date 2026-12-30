@@ -145,7 +145,7 @@ VITE_API_BASE_URL=http://localhost:8001 pnpm dev   # http://localhost:5173
   冪等な no-op で、固定の `external_id`（`00000000-0000-0000-0000-000000000001`）を含む 200 を返します。
   ユーザー設定（表示言語など）は `chat.sqlite` に単一ユーザー分だけ保存されます。
 - **教材ファイルの配信**: 教材本文は `MATERIALS_DIR` から `GET /static/materials/<file>` で配信されます。
-  検索対象に索引化できるのは `.txt` / `.md` のみですが、ビューア表示用のファイルとしては
+  検索対象は `.txt`、`.md`、`.pdf` です。ビューア表示用のファイルとしては
   `manifest.json` の `file` に置いた任意形式が静的配信されます。
 - **未提供の機能**: 以下は open-quri では提供しておらず、該当 API はスタブ応答または未実装になります。
   いずれも画面は壊れず（サイレント劣化）、それ以外の受講者向け機能は通しで動作します。
@@ -195,8 +195,10 @@ uv run uvicorn "src.main:create_app" --factory --reload --host 127.0.0.1 --port 
 ## 教材索引（index.sqlite）の作り方
 
 教材ディレクトリを用意し、`manifest.json` で構成を記述します。
-対応形式はテキスト教材（`.txt` / `.md`）のみです
-（PDF / ipynb の索引化は VLM OCR に依存するため未対応）。
+対応形式は `.txt`、`.md`、`.pdf` です。PDF はページごとに文字を取り出し、引用元に元のページ番号を表示します。
+画像の文字は読み取りません（OCR なし）。白紙や画像だけのページは検索対象に入りません。
+破損やパスワードのために PDF を読めないときは、ファイル名を表示して処理を止めます。
+索引は作成に成功したときだけ置き換わります。
 
 ```
 data/materials/
@@ -350,7 +352,7 @@ OpenAI のキーがなくても、Google AI Studio の無料枠の Gemini API �
 
 ## 教材の差し替え
 
-1. 教材ディレクトリの `.txt` / `.md` と `manifest.json` を編集する
+1. 教材ディレクトリの `.txt` / `.md` / `.pdf` と `manifest.json` を編集する
 2. `build_index.py` を再実行する（`index.sqlite` は毎回作り直されます）
 
 索引のスキーマは migration を持ちません。スキーマバージョンが合わない・壊れた場合は

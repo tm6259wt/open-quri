@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.config import AgentSettings  # noqa: E402
 from src.infrastructure.index_builder import ManifestError, build_index  # noqa: E402
 from src.infrastructure.llm_provider import create_llm_provider  # noqa: E402
+from src.infrastructure.pdf_file import PdfReadError  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
         "--materials-dir",
         type=Path,
         required=True,
-        help="manifest.json と教材ファイル（.txt / .md）を含むディレクトリ",
+        help="manifest.json と教材ファイル（.txt / .md / .pdf）を含むディレクトリ",
     )
     parser.add_argument(
         "--output",
@@ -55,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         summary = asyncio.run(build_index(args.materials_dir, args.output, embedder))
-    except ManifestError as e:
+    except (ManifestError, PdfReadError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
 

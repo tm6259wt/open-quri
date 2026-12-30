@@ -2,9 +2,11 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
+from reportlab.pdfgen.canvas import Canvas
 
 from src.infrastructure.index_builder import (
     ManifestError,
@@ -14,6 +16,7 @@ from src.infrastructure.index_builder import (
     split_text_into_blocks,
 )
 from src.infrastructure.index_db import get_index_meta
+from src.infrastructure.pdf_file import PdfReadError
 from tests.conftest import FAKE_EMBEDDING_DIMENSIONS, FakeEmbedder, write_fixture_materials
 
 
@@ -31,14 +34,7 @@ class TestLoadManifest:
 
     def test_非対応の拡張子は明確なエラーになる(self, tmp_path: Path) -> None:
         write_fixture_materials(tmp_path)
-        manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
-        manifest["courses"][0]["lectures"][0]["materials"].append(
-            {"title": "スライド", "file": "slide.pdf"}
-        )
-        (tmp_path / "manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
-        )
-        (tmp_path / "slide.pdf").write_bytes(b"%PDF-1.4")
+        _add_material(tmp_path, "slide.pptx").write_bytes(b"")
 
         with pytest.raises(ManifestError, match="対応していない教材形式"):
             load_manifest(tmp_path)
@@ -128,3 +124,70 @@ class TestBuildIndex:
             assert conn.execute("SELECT COUNT(*) FROM materials").fetchone()[0] == 4
         finally:
             conn.close()
+
+
+def _add_material(materials_dir: Path, filename: str) -> Path:
+    path = materials_dir / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["courses"][0]["lectures"][0]["materials"].append({"title": filename, "file": filename})
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    return materials_dir / filename
+
+
+async def test_PDFの白紙を飛ばして元のページ番号を記録する(
+    materials_dir: Path, tmp_path: Path
+) -> None:
+    pdf = Canvas(str(_add_material(materials_dir, "slide.pdf")))
+    pdf.drawString(50, 100, "First")
+    pdf.showPage()
+    pdf.showPage()
+    pdf.drawString(50, 100, "Last")
+    pdf.save()
+    output = tmp_path / "index.sqlite"
+
+    await build_index(materials_dir, output, FakeEmbedder())
+
+    with closing(sqlite3.connect(output)) as conn:
+        rows = conn.execute(
+            "SELECT content, page_number FROM blocks JOIN materials ON materials.id = material_id "
+            "WHERE file_name = 'slide.pdf' ORDER BY block_number"
+        ).fetchall()
+        assert rows == [("First。", 1), ("Last。", 3)]
+
+
+@pytest.mark.parametrize("filename", ["notes.md", "notes.txt"])
+async def test_テキスト教材の本文にページ番号は付かない(
+    materials_dir: Path, tmp_path: Path, filename: str
+) -> None:
+    _add_material(materials_dir, filename).write_text("講義のメモ。", encoding="utf-8")
+    output = tmp_path / "index.sqlite"
+
+    await build_index(materials_dir, output, FakeEmbedder())
+
+    with closing(sqlite3.connect(output)) as conn:
+        assert conn.execute(
+            "SELECT content, page_number FROM blocks JOIN materials ON materials.id = material_id "
+            "WHERE file_name = ?",
+            (filename,),
+        ).fetchall() == [("講義のメモ。", None)]
+
+
+@pytest.mark.parametrize("encrypted", [False, True], ids=["破損", "パスワード付き"])
+async def test_PDFが読めなくても以前の索引が残る(
+    materials_dir: Path, tmp_path: Path, encrypted: bool
+) -> None:
+    output = tmp_path / "index.sqlite"
+    await build_index(materials_dir, output, FakeEmbedder())
+    previous = output.read_bytes()
+    path = _add_material(materials_dir, "slide.pdf")
+    if encrypted:
+        pdf = Canvas(str(path), encrypt="test")
+        pdf.showPage()
+        pdf.save()
+    else:
+        path.write_bytes(b"%PDF-1.4")
+
+    with pytest.raises(PdfReadError, match="slide.pdf"):
+        await build_index(materials_dir, output, FakeEmbedder())
+
+    assert output.read_bytes() == previous
