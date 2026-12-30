@@ -62,9 +62,18 @@ uv run uvicorn "src.main:create_app" --factory --reload --host 127.0.0.1 --port 
 公開 PDF の文を選んで質問すると、教材名、ページ番号、選んだ文、2 ページ前から次のページまでの
 最大 4 ページの文字と、選んだ文があるページの画像を、`LLM_PROVIDER` で選んだ AI プロバイダーに送ります。
 画像を作れないときと、モデルが画像を受け付けないときは、文字だけを送ります。
-同じ会話で続けて質問すると、前に選んだ文とページ番号も履歴に含まれます。
+同じ会話で続けて質問すると、前に選んだ文とページ番号、説明のあとに出した問いも履歴に含まれます。
 
-`PASSAGE_HELP_ENABLED=false` にすると、`focus` 付きの質問を HTTP 422 で断ります。
+説明が終わったら、その回答の ID で `POST /v1/messages/{message_id}/passage-question` を呼ぶと、
+教材の例で考える問いを一つ作ります。リクエスト本文は不要です。
+作成と確認のたびに、同じ質問と教材、説明を AI に送ります。画像の長辺は説明時の 1280 px から
+2880 px に広げます。確認で問題があれば 2 回まで作り直します。
+
+- 200 なら `{"text":"…"}` を返し、会話の詳細でもその説明の `passage_question` に同じ問いを返します。
+- 204 なら問いを出しません。問いがないときと、まだ作成を頼んでいないときは、会話の詳細から項目を省きます。
+- 同じ説明には次回も同じ結果を返します。全員が待つのをやめたときや、AI の失敗で 502 を返したときは、次回また作成を試みます。
+
+`PASSAGE_HELP_ENABLED=false` にすると、`focus` 付きの質問を HTTP 422 で、問いの作成を HTTP 404 で断ります。
 保存済みの会話は引き続き読めます。教材詳細の `passage_help_enabled` は、
 設定が有効で教材が公開 PDF のときだけ `true` になります。
 
@@ -109,13 +118,17 @@ JSONL には同じ中身を 1 回の質問につき 1 行で書きます。タ�
 `answer_basis.declared` が `false` なら、AI は申告せずに答えています。システムプロンプトの全文は、
 同じハッシュで初めて出たときだけ `data/prompts/<hash>.txt` に書きます。
 
+教材の問いを出すか決めると、JSONL に `kind` が `passage_question` の行を一つ足します。
+スレッドと説明の ID、ページ番号、選んだ文、各案の本文と指摘と所要秒数、最終的な問い
+（出さない場合は `null`）、モデル名、作成と確認の指示文の SHA-256 を記録します。
+
 `traces.jsonl` には質問の文面が入るため、コミットしないでください（`.gitignore` 済み）。
 
 `jq` で分類したり数えたりできます。
 
 ```bash
 # answer_type ごとの件数（申告しなかった回答は undeclared）
-jq -s 'group_by(.answer_basis.answer_type // "undeclared")
+jq -s 'map(select(.kind != "passage_question")) | group_by(.answer_basis.answer_type // "undeclared")
   | map({answer_type: (.[0].answer_basis.answer_type // "undeclared"), count: length})' data/traces.jsonl
 
 # 引用から外した ID がある質問の一覧
@@ -123,7 +136,7 @@ jq -c 'select((.answer_basis.rejected // []) | length > 0)
   | {ts, question, rejected: .answer_basis.rejected}' data/traces.jsonl
 
 # システムプロンプトの版ごとの件数（変更の前後を比べる）
-jq -s 'group_by(.versions.system_prompt_sha256)
+jq -s 'map(select(.kind != "passage_question")) | group_by(.versions.system_prompt_sha256)
   | map({prompt: .[0].versions.system_prompt_sha256, count: length})' data/traces.jsonl
 ```
 

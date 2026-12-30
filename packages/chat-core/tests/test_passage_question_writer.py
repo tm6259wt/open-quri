@@ -1,0 +1,183 @@
+"""教材の例で考える問いを出す前の確認。"""
+
+from uuid import uuid4
+
+import pytest
+from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
+
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+from quri_chat_core.infrastructure.passage_question_writer import (
+    PydanticAIPassageQuestionWriter,
+    question_problems,
+)
+
+_VIEW = PassageView(
+    MaterialPassage(uuid4(), 1, "選んだ文"), "教材", (PageText(1, "値は12と0.5\n今日 は 晴れ"),)
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "何が変わるか考えます。結果は同じですか？",
+        "図の右側で何が変わりますか？",
+        "左の図で何が変わりますか？",
+        "ページの上部で何が変わりますか？",
+        "下の表で何が変わりますか？",
+        "上の例では何が変わりますか？",
+        "What changes on the left?",
+        "How does the top chart change?",
+        "What changes on the bottom right?",
+        "Does this change anything?",
+        "Does knowing what was cached change the answer?",
+        "left sideで何が変わりますか？",
+        "何が変わりますか？どちらが大きいですか？",
+        "なぜ増えますか？ なぜ減りますか？",
+        "理由は明白です。",
+        "図にある『春は曙』は何を表しますか？ 理由も書いてください。",
+        "図の『春は曙。夏は夜』は何を表しますか？",
+        "What happens in the figure above?",
+        "What changes in the diagram on the far right?",
+        "What does the chart to the right show?",
+        "長くすると、同じになるでしょうか。",
+        "長くしたら、同じだと思う？",
+        "Que se passe-t-il ? Lequel est le plus grand ?",
+        "このページの図では「春は曙。夏は夜」のあとを予測します。何が変わりますか？",
+    ],
+)
+def test_閉じた問いや位置や文字にない引用を戻す(text):
+    assert question_problems(text, _VIEW, "説明")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "12を0.55にすると、どうなりますか？",
+        "1つ目の例を外すと、何が変わりますか？",
+        "外れた値を足すと、中央値はどう変わりますか？",
+        "上昇すると何が変わりますか？",
+        "What would happen?",
+        "What changes at 0.5?",
+        "What is the right answer?",
+        "図には「今日は、晴れ」とあります。長くすると、何が変わりますか？",
+        "図の「Sum」を除くと、何が変わりますか？",
+        "この2つを「失敗」とまとめたら、何を見逃しますか？",
+        "長くすると、何が変わるでしょうか。",
+        "長くすると、何が変わりますか",
+        "何が変わりますか？なぜですか？",
+        "長くしたら、同じと言えますか。理由も説明してください。",
+        "Is it still the same? Explain why.",
+        "長くすると何倍になるか、理由も含めて説明してください。",
+        "長くしたら、同じになりますか？その根拠も書いてください。",
+        "何が変わるかを考えてください。",
+        "どちらも長い場合を考えてください。何が変わりますか。理由も書いてください。",
+        "なぜ短くなるのですか。理由も書いてください。",
+        "Why does the distribution skew to the right?",
+        "¿Qué pasa si se duplica? Explica por qué.",
+        "Que se passe-t-il si on double la longueur ?",
+        "ماذا يحدث إذا تضاعف الطول؟ اشرح السبب.",
+        "लंबाई दोगुनी करने पर क्या होगा? कारण भी लिखिए।",
+    ],
+)
+def test_作った数や本文にある引用を使う開いた問いは通す(text):
+    assert not question_problems(text, _VIEW, "説明")
+
+
+def test_説明が図から読んだ引用もページの文字にない間は当てにしない():
+    text = "「春は晴。夏は夜」の間を空けると、何が変わりますか？"
+    assert question_problems(text, _VIEW, "図には「春 は 晴 。 夏 は 夜」とあります。")
+    assert not question_problems(text, _VIEW, "説明")
+
+
+@pytest.mark.parametrize("first", ["同じですか？", "どう変わりますか？"])
+async def test_指摘と前の案を渡して作り直す(first):
+    calls = []
+    replies = [("Question", {"question": first, "main_point": "要点", "answer": "下書き"})]
+    if first.startswith("どう"):
+        replies.append(("Problems", {"problems": ["wrong premise"]}))
+    replies.extend(
+        [
+            (
+                "Question",
+                {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"},
+            ),
+            ("Fine", {}),
+        ]
+    )
+    records = []
+    writer = PydanticAIPassageQuestionWriter(_model(replies, calls), trace_sink=records.append)
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
+    assert not replies
+    assert first in calls[-2]
+    assert ("wrong premise" if first.startswith("どう") else "yes/no") in calls[-2]
+    assert all("下書き" not in call for call in calls)
+    assert "下書き" not in str(records)
+    assert [item.text for item in records[0].tries] == [first, "何が起きますか？"]
+
+
+def _model(replies, calls):
+    def respond(messages, info):
+        assert info.model_settings["max_tokens"] > 0
+        assert "質問" in str(messages[0]) and "説明" in str(messages[1])
+        calls.append(messages[-1].parts[0].content)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        kind, args = reply
+        tool = next(tool for tool in info.output_tools if tool.name.endswith(kind))
+        return ModelResponse(parts=[ToolCallPart(tool.name, args)])
+
+    return FunctionModel(respond)
+
+
+async def test_作るときと照らすときで最後のメッセージより前を変えない():
+    heads = []
+
+    def respond(messages, info):
+        sent = [part.content for message in messages[:-1] for part in message.parts]
+        heads.append((info.instructions, info.output_tools, sent))
+        kind = "Question" if len(heads) == 1 else "Fine"
+        tool = next(tool for tool in info.output_tools if tool.name.endswith(f"_{kind}"))
+        args = {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}
+        return ModelResponse(parts=[ToolCallPart(tool.name, args if kind == "Question" else {})])
+
+    writer = PydanticAIPassageQuestionWriter(FunctionModel(respond))
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
+    write, check = heads
+    assert write == check
+
+
+async def test_二回作り直しても指摘が残れば出さない():
+    calls = []
+    replies = [
+        ("Question", {"question": "何が違いますか？", "main_point": "要点", "answer": "下書き"}),
+        ("Problems", {"problems": ["not answerable"]}),
+    ] * 3
+    writer = PydanticAIPassageQuestionWriter(_model(replies, calls))
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") is None
+    assert not replies
+
+
+async def test_モデルが返せない回があれば作り直す():
+    failure = UnexpectedModelBehavior("token limit")
+    question = {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}
+    replies, records = [failure, ("Question", question), ("Fine", {})], []
+    writer = PydanticAIPassageQuestionWriter(_model(replies, []), trace_sink=records.append)
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
+    assert [(item.text, item.problems) for item in records[0].tries] == [
+        (None, ("token limit",)),
+        ("何が起きますか？", ()),
+    ]
+    writer = PydanticAIPassageQuestionWriter(_model([failure] * 3, []))
+    with pytest.raises(UnexpectedModelBehavior):
+        await writer.write(view=_VIEW, question="質問", explanation="説明")
+
+
+async def test_空白だけの出力を問いなしの判断にしない():
+    replies = [("Question", {"question": "   ", "main_point": "要点", "answer": "下書き"})] * 6
+    writer = PydanticAIPassageQuestionWriter(_model(replies, []))
+    with pytest.raises(UnexpectedModelBehavior):
+        await writer.write(view=_VIEW, question="質問", explanation="説明")

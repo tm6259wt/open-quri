@@ -1325,6 +1325,53 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       x-authz-gate: exists(course[member])
       x-authz-filter: thread[owner] & course[member]
+  /v1/messages/{message_id}/passage-question:
+    post:
+      operationId: createPassageQuestion
+      summary: 選んだ文の説明に、教材の例で考える問いを付ける
+      description: |
+        demo-api のみ。クラウド版にはこの API はない。
+        説明のメッセージ ID を指定する。同じ説明には保存済みの結果を返す。
+      tags: [chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: message_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: 説明のメッセージ ID
+      responses:
+        '200':
+          description: 新しく作った問い、または保存済みの問い
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PassageQuestion'
+        '204':
+          description: この説明には問いを出さないと判断した。次回も同じ結果を返す。
+        '404':
+          description: 自分のメッセージや教材が見つからない、または機能が無効
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 選んだ文についての質問への回答ではない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: AI から時間内に結果を得られなかった。保存せず、次の要求で再試行する。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-authz-gate: exists(course[member])
+      x-authz-filter: thread[owner]
   /v1/messages/{message_id}/feedback:
     put:
       operationId: setMessageFeedback
@@ -1775,6 +1822,8 @@ components:
       $ref: schemas/chat.yaml#/CreateInstructorQuestionResponse
     MyInstructorQuestionsResponse:
       $ref: schemas/chat.yaml#/MyInstructorQuestionsResponse
+    PassageQuestion:
+      $ref: schemas/chat.yaml#/PassageQuestion
     MessageFeedbackRequest:
       $ref: schemas/chat.yaml#/MessageFeedbackRequest
     Scope:

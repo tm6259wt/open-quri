@@ -198,7 +198,7 @@ export function useInstructorQuestionFlow({
       setErrorDialogMessageKey(null)
 
       // 成功後の例外まで送信失敗に化けると、再送が 409 で弾かれ続けるため try は送信だけに限る
-      let created: Awaited<ReturnType<typeof client.POST>>['data']
+      let created: components['schemas']['CreateInstructorQuestionResponse']
       try {
         // openapi-fetch の error は本文が空だと空文字（falsy）なので、成否は response.ok で見る
         const { data, response } = await client.POST(

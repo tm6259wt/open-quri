@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS messages (
     feedback_type TEXT
 );
 
+-- 行がなければ未作成、本文が NULL なら問いを出さないと決めた。
+CREATE TABLE IF NOT EXISTS passage_questions (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    text TEXT
+);
+
 CREATE TABLE IF NOT EXISTS message_focus (
     message_id INTEGER PRIMARY KEY REFERENCES messages(id),
     material_id TEXT NOT NULL,

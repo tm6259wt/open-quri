@@ -29,6 +29,7 @@ class Message:
     citations: tuple[SourceDocument, ...] = ()
     feedback: MessageFeedbackType | None = None
     focus: MessageFocus | None = None
+    passage_question: str | None = None
 
     def _ensure_feedback_eligible(self) -> None:
         """フィードバック操作が可能な assistant ロールか検証する。

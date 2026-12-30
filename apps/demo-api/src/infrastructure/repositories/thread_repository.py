@@ -50,6 +50,8 @@ from quri_chat_core.domain.value_objects.source_document import SourceDocument
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.domain.value_objects.user_id import UserId
 
+from src.application.passage_questions import Decision, Explanation, NotPassageExplanationError
+
 Result = TypeVar("Result")
 
 # 日時の変換
@@ -404,6 +406,48 @@ class SqliteThreadRepository(ThreadRepository):
     @override
     async def save_message(self, message: Message, user_sub: UserId) -> None:
         return await self._run(self._save_message_sync, message)
+
+    async def get_explanation(self, message_id: MessageId) -> Explanation | Decision:
+        return await self._run(self._get_explanation_sync, message_id)
+
+    def _get_explanation_sync(self, message_id: MessageId) -> Explanation | Decision:
+        row = self._conn.execute(
+            """
+            SELECT t.external_id AS thread_id, a.content AS explanation, q.content AS question,
+                   f.material_id, f.page_number, f.text, p.message_id, p.text AS passage_question
+            FROM messages a
+            JOIN sequences s ON s.id = a.sequence_id
+            JOIN threads t ON t.id = s.thread_id
+            LEFT JOIN messages q ON a.role = 'assistant' AND q.sequence_id = s.id AND q.role = 'user'
+            LEFT JOIN message_focus f ON f.message_id = q.id
+            LEFT JOIN passage_questions p ON p.message_id = a.id
+            WHERE a.external_id = ?
+            """,
+            (str(message_id.value),),
+        ).fetchone()
+        if row is None:
+            raise MessageNotFoundError(message_id)
+        if row["material_id"] is None:
+            raise NotPassageExplanationError
+        if row["message_id"] is not None:
+            return Decision(row["passage_question"])
+        return Explanation(
+            ThreadId(UUID(row["thread_id"])),
+            MaterialPassage(UUID(row["material_id"]), row["page_number"], row["text"]),
+            row["question"],
+            row["explanation"],
+        )
+
+    async def save_decision(self, message_id: MessageId, decision: Decision) -> None:
+        await self._run(self._save_decision_sync, message_id, decision)
+
+    def _save_decision_sync(self, message_id: MessageId, decision: Decision) -> None:
+        with self._conn:
+            self._conn.execute(
+                "INSERT INTO passage_questions (message_id, text) "
+                "SELECT id, ? FROM messages WHERE external_id = ?",
+                (decision.text, str(message_id.value)),
+            )
 
     async def get_display_locale(self) -> str:
         """display_locale を返す（デフォルト 'ja'）"""
@@ -773,8 +817,9 @@ class SqliteThreadRepository(ThreadRepository):
             """
             SELECT m.sequence_id AS seq_id, m.external_id, m.role, m.content,
                    m.citations, m.msg_references, m.sent_at, m.feedback_type,
-                   f.material_id, f.page_number, f.text
+                   f.material_id, f.page_number, f.text, p.text AS passage_question
             FROM messages m
+            LEFT JOIN passage_questions p ON p.message_id = m.id
             LEFT JOIN message_focus f ON f.message_id = m.id
             JOIN sequences s ON m.sequence_id = s.id
             WHERE s.thread_id = ?
@@ -791,6 +836,7 @@ class SqliteThreadRepository(ThreadRepository):
                 role=MessageRole(row["role"]),
                 content=row["content"],
                 sent_at=_parse_dt(row["sent_at"]),
+                passage_question=row["passage_question"],
                 focus=MaterialPassage(
                     material_id=UUID(row["material_id"]),
                     page_number=row["page_number"],
