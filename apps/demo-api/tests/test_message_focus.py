@@ -566,19 +566,3 @@ async def test_範囲の表がないDBの会話を残して囲んだ質問を保
         after = (await client.get(f"/v1/threads/{new}")).json()
         assert before["messages"][0]["focus"]["text"] == _PASSAGE["text"]
         assert after["messages"][0]["focus"]["box"] == _BOX
-
-
-async def test_一つの質問に選んだ文と囲んだ所の両方は保存できない(client, agent_app, ids):
-    await _ask(client, ids["slides.pdf"])
-    await _circle(client, ids["slides.pdf"])
-    conn = agent_app.state.chat_conn
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(
-            "INSERT INTO message_region_focus "
-            "SELECT message_id, material_id, page_number, 0, 0, 1, 1 FROM message_focus"
-        )
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(
-            "INSERT INTO message_focus "
-            "SELECT message_id, material_id, page_number, '文' FROM message_region_focus"
-        )

@@ -76,23 +76,6 @@ CREATE TABLE IF NOT EXISTS message_region_focus (
 );
 """
 
-# 既存の文の表を作り直さず、どちらの表から書いても一つの質問に一つだけ残す。
-_CHAT_SCHEMA_DDL += "".join(
-    f"""
-CREATE TRIGGER IF NOT EXISTS {table}_exclusive_{event}
-BEFORE {event} ON {table}
-WHEN EXISTS (SELECT 1 FROM {other} WHERE message_id = NEW.message_id)
-BEGIN
-    SELECT RAISE(ABORT, 'message already has a focus');
-END;
-"""
-    for table, other in (
-        ("message_focus", "message_region_focus"),
-        ("message_region_focus", "message_focus"),
-    )
-    for event in ("INSERT", "UPDATE")
-)
-
 _INCOMPATIBLE_SCHEMA_ERROR = (
     "既存のchat.sqliteは現行スキーマと互換性がありません。"
     "chat.sqliteを削除してdemo-apiを再起動してください。"
