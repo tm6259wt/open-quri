@@ -26,13 +26,16 @@ _CLOSED = re.compile(
     r"(?:do|does|did|is|are|was|were|has|have|had|can|could|will|would|should|may|might|must)\b",
     re.IGNORECASE,
 )
+_QUESTION = re.compile(r"(?:[?؟]|か。?)$")
+_REQUEST = re.compile(r"(?:ください|下さい|ましょう)。?$")
 _ASKS_WHY = re.compile(r"理由|なぜ|\b(?:why|reasons?)\b", re.IGNORECASE)
 _POSITION = re.compile(
     r"[左右](?:側|上|下|端|の|に)|[上下](?:部|段|側|端|の(?:図|表|グラフ|例|写真|イラスト|段落|文章))|"
     r"(?:ページ|図|表|グラフ)の?[左右上下]|中央(?!値)|真ん中|"
     r"\b(?:left|right|top|bottom|middle|center)\b"
-    r"(?:[- ](?:hand|side|corner|figure|chart|table|graph|image|example|of|panel|row|column)\b|[.,?!]|$)|"
-    r"\b(?:on|at|to|in) (?:the )?(?:left|right|top|bottom|middle|center)\b",
+    r"(?:[- ](?:hand|side|corner|figure|chart|table|graph|image|example|of|panel|row|column)\b)|"
+    r"\b(?:on|at|in) (?:the )?(?:left|right|top|bottom|middle|center)\b|"
+    r"\b(?:figure|chart|table|graph|image) (?:above|below|to the (?:left|right))\b",
     # 「left sideで」のように英語と日本語が続いても、英語の語の終わりを見つける
     re.IGNORECASE | re.ASCII,
 )
@@ -40,7 +43,7 @@ _POSITION = re.compile(
 _SENTENCE = re.compile(r"(?:「[^「」]*」|\.(?=\d)|[^。?؟!.])+[。?؟!.]?")
 # 「これを「失敗」とまとめたら」のような、問いの側の言葉は教材にない。教材の言葉だと言っている引用だけを調べる
 _ABOUT_PAGE = re.compile(r"ページ|図|表|式|グラフ")
-_QUOTE = re.compile(r"「([^「」]+)」")
+_QUOTE = re.compile(r"[「『]([^「」『』]+)[」』]")
 _KANJI = re.compile(r"[\u4e00-\u9fff]")
 
 
@@ -77,16 +80,18 @@ def _asks_to_think(text: str) -> bool:
     閉じた問いだと言えるのは、日本語と英語だけである。ほかの言語の問いは、照らす呼び出しに任せる。
     """
     sentences = [sentence.strip() for sentence in _SENTENCE.findall(text)]
-    asked = [
-        sentence
-        for sentence in sentences
-        if re.search(r"(?:[?؟]|か。?)$", sentence) and not _ASKS_WHY.search(sentence)
-    ]
-    if len(asked) > 1:
+    if not sentences:
         return False
-    if sentences and _ASKS_WHY.search(sentences[-1]):
-        return True
-    return bool(asked) and not _is_closed(asked[0])
+    last = sentences[-1]
+    asked = [sentence for sentence in sentences if _QUESTION.search(sentence)]
+    if not asked:
+        # 「何倍になるか、理由も含めて説明してください。」
+        return bool(_REQUEST.search(last) and (_OPEN.search(last) or _ASKS_WHY.search(last)))
+    if len(asked) == 1:
+        return not _is_closed(asked[0]) or bool(_ASKS_WHY.search(last))
+    # 「何が変わりますか？なぜですか？」
+    first, *more = map(_ASKS_WHY.search, asked)
+    return not first and len(more) == 1 and bool(more[0])
 
 
 def _is_closed(question: str) -> bool:
@@ -214,10 +219,11 @@ class PydanticAIPassageQuestionWriter:
                 start = time.monotonic()
                 try:
                     text, problems = await self._draft(task, history, view, explanation)
-                except UnexpectedModelBehavior:
+                except UnexpectedModelBehavior as exc:
                     # 手元のモデルは、まれに考え続けて上限に達する。同じ頼み方でも、次は返ることが多い
                     if not left:
                         raise
+                    attempts.append(QuestionAttempt(None, (str(exc),), time.monotonic() - start))
                     continue
                 attempts.append(QuestionAttempt(text, tuple(problems), time.monotonic() - start))
                 if text is None or not problems:
@@ -268,7 +274,8 @@ class PydanticAIPassageQuestionWriter:
             output_type=[Question, NoQuestion, Fine, Problems],
             instructions=_INSTRUCTIONS,
             model_settings=ModelSettings(thinking=thinking, max_tokens=_MAX_TOKENS),
-            retries={"output": 2},
+            # 上限に達した回のやり直しと掛け合わさるので、形の直しは 1 回にとどめる
+            retries={"output": 1},
         )
 
         @agent.output_validator

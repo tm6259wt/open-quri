@@ -35,7 +35,11 @@ _VIEW = PassageView(
         "Does knowing what was cached change the answer?",
         "left sideで何が変わりますか？",
         "何が変わりますか？どちらが大きいですか？",
-        "何が変わるかを考えてください。",
+        "なぜ増えますか？ なぜ減りますか？",
+        "理由は明白です。",
+        "図にある『春は曙』は何を表しますか？ 理由も書いてください。",
+        "What happens in the figure above?",
+        "What does the chart to the right show?",
         "長くすると、同じになるでしょうか。",
         "長くしたら、同じだと思う？",
         "Que se passe-t-il ? Lequel est le plus grand ?",
@@ -64,6 +68,11 @@ def test_閉じた問いや位置や文字にない引用を戻す(text):
         "何が変わりますか？なぜですか？",
         "長くしたら、同じと言えますか。理由も説明してください。",
         "Is it still the same? Explain why.",
+        "長くすると何倍になるか、理由も含めて説明してください。",
+        "何が変わるかを考えてください。",
+        "どちらも長い場合を考えてください。何が変わりますか。理由も書いてください。",
+        "なぜ短くなるのですか。理由も書いてください。",
+        "Why does the distribution skew to the right?",
         "¿Qué pasa si se duplica? Explica por qué.",
         "Que se passe-t-il si on double la longueur ?",
         "ماذا يحدث إذا تضاعف الطول؟ اشرح السبب.",
@@ -152,16 +161,20 @@ async def test_二回作り直しても指摘が残れば出さない():
 async def test_モデルが返せない回があれば作り直す():
     failure = UnexpectedModelBehavior("token limit")
     question = {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}
-    replies = [failure, ("Question", question), ("Fine", {})]
-    writer = PydanticAIPassageQuestionWriter(_model(replies, []))
+    replies, records = [failure, ("Question", question), ("Fine", {})], []
+    writer = PydanticAIPassageQuestionWriter(_model(replies, []), trace_sink=records.append)
     assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
+    assert [(item.text, item.problems) for item in records[0].tries] == [
+        (None, ("token limit",)),
+        ("何が起きますか？", ()),
+    ]
     writer = PydanticAIPassageQuestionWriter(_model([failure] * 3, []))
     with pytest.raises(UnexpectedModelBehavior):
         await writer.write(view=_VIEW, question="質問", explanation="説明")
 
 
 async def test_空白だけの出力を問いなしの判断にしない():
-    replies = [("Question", {"question": "   ", "main_point": "要点", "answer": "下書き"})] * 9
+    replies = [("Question", {"question": "   ", "main_point": "要点", "answer": "下書き"})] * 6
     writer = PydanticAIPassageQuestionWriter(_model(replies, []))
     with pytest.raises(UnexpectedModelBehavior):
         await writer.write(view=_VIEW, question="質問", explanation="説明")
