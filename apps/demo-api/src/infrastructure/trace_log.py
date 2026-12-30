@@ -67,11 +67,20 @@ def format_trace_json(
 ) -> dict[str, Any]:
     """記録を JSONL の 1 行ぶんにする。jq で 1 行ずつ読めるよう、入れ子は浅く保つ"""
     basis = record.answer_basis
+    view = record.passage
     return {
         "ts": _local_time(record.started_at),
         "thread_id": str(thread_id.value),
         "sequence_id": str(sequence_id.value),
         "question": record.question,
+        "passage": {
+            "material_title": view.material_title,
+            "page_number": view.passage.page_number,
+            "text": view.passage.text,
+            "given_pages": [page.page_number for page in view.pages],
+        }
+        if view
+        else None,
         "versions": {
             "model": record.model,
             "system_prompt_sha256": record.system_prompt_sha256,
@@ -143,6 +152,17 @@ def format_trace_text(record: TraceRecord) -> str:
     回答の本文とシステムプロンプトの全文は出さない（画面と JSONL で読める）。
     """
     lines = ["--- trace ---", _line("[question]", _one_line(record.question))]
+    if view := record.passage:
+        focus = view.passage
+        pages = ", ".join(str(page.page_number) for page in view.pages)
+        lines.append(
+            _line(
+                "[passage]",
+                _one_line(
+                    f"{view.material_title} p.{focus.page_number} 「{focus.text}」 ({pages})"
+                ),
+            )
+        )
     for call in record.tool_calls:
         args = ", ".join(
             f"{name}={json.dumps(value, ensure_ascii=False)}" for name, value in call.args.items()

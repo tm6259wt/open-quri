@@ -43,9 +43,12 @@ class CatalogQueryService:
     すべての公開メソッドは asyncio.to_thread 経由で同期 SQLite を呼び出す。
     """
 
-    def __init__(self, conn: sqlite3.Connection, *, public_base_url: str):
+    def __init__(
+        self, conn: sqlite3.Connection, *, public_base_url: str, passage_help_enabled: bool = True
+    ):
         self._conn = conn
         self._public_base_url = public_base_url.rstrip("/")
+        self._passage_help_enabled = passage_help_enabled
 
     def _content_url(self, file_name: str) -> str:
         """教材の静的コンテンツ URL を生成する"""
@@ -245,7 +248,11 @@ class CatalogQueryService:
         if row is None:
             return None
         content_url = self._content_url(row["file_name"])
+        file_type = _file_type_from_name(row["file_name"])
         return MaterialDetail(
+            passage_help_enabled=self._passage_help_enabled
+            and bool(row["visible"])
+            and file_type == FileType.pdf,
             id=UUID(row["id"]),
             title=row["title"],
             document_type=DocumentType.file,
@@ -256,7 +263,7 @@ class CatalogQueryService:
             revision_date_display_enabled=False,
             display_order=row["position"],
             source_uri=None,
-            file_type=_file_type_from_name(row["file_name"]),
+            file_type=file_type,
             course_slug=row["course_slug"],
             lecture_slug=row["lecture_slug"],
             content_url=content_url,  # type: ignore[arg-type]

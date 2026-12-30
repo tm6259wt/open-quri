@@ -11,6 +11,7 @@ import pytest
 from httpx import AsyncClient
 from quri_chat_core.application.chat_engine_event import TextDelta
 from quri_chat_core.domain.entities.message import Message
+from quri_chat_core.domain.value_objects.passage_view import PassageView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 
 from tests.conftest import parse_sse_events
@@ -27,6 +28,7 @@ class RecordingChatEngine:
         message: str,  # noqa: ARG002
         history: tuple[Message, ...],
         resolved_scope: ResolvedScope | None = None,  # noqa: ARG002
+        passage: PassageView | None = None,  # noqa: ARG002
     ) -> AsyncIterator:
         self.histories.append(tuple(m.content for m in history))
         yield TextDelta(content="テスト応答です。")

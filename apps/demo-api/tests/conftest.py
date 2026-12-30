@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from quri_chat_core.application.chat_engine_event import SourceDocument as EngineSourceDocument
 from quri_chat_core.application.chat_engine_event import TextDelta
 from quri_chat_core.domain.entities.message import Message
+from quri_chat_core.domain.value_objects.passage_view import PassageView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 
 from src.config import AgentSettings
@@ -132,13 +133,16 @@ class FakeChatEngine:
     ):
         self._response_text = response_text
         self._citations = citations or []
+        self.passage: PassageView | None = None
 
     async def stream_response(
         self,
         message: str,  # noqa: ARG002
         history: tuple[Message, ...],  # noqa: ARG002
         resolved_scope: ResolvedScope | None = None,  # noqa: ARG002
+        passage: PassageView | None = None,
     ) -> AsyncIterator:
+        self.passage = passage
         yield TextDelta(content=self._response_text)
         for citation in self._citations:
             yield citation

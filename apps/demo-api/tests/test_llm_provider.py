@@ -45,3 +45,51 @@ class TestCreateLlmProvider:
         assert model.model_name == "local"
         assert model.system == "omlx"
         assert isinstance(provider.create_embedder(), OmlxEmbedder)
+
+
+async def test_oMLXには文を選んだときだけ低い推論レベルを送る() -> None:
+    import json
+    from uuid import uuid4
+
+    import httpx
+    from openai import AsyncOpenAI
+    from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+    from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+    from quri_chat_core.infrastructure.pydantic_ai_engine import PydanticAIChatEngine
+
+    from src.infrastructure.llm_provider import OmlxLlmProvider
+
+    bodies = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        chunk = {
+            "id": "test",
+            "created": 1,
+            "model": "local",
+            "object": "chat.completion.chunk",
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {"role": "assistant", "content": "説明"},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+        provider = OmlxLlmProvider(
+            AsyncOpenAI(http_client=http, base_url="http://omlx.test/v1", api_key="fake")
+        )
+        engine = PydanticAIChatEngine(model=provider.create_chat_model("local"))
+        view = PassageView(MaterialPassage(uuid4(), 1, "文"), "教材", (PageText(1, "本文"),))
+        for passage in (view, None):
+            async for _ in engine.stream_response("質問", (), passage=passage):
+                pass
+    assert bodies[0]["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in bodies[1]

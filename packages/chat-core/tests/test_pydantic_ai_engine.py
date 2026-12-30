@@ -1627,3 +1627,45 @@ class TestFigureKindsEnabled:
         events = [e async for e in engine.stream_response("質問", (), resolved_scope=None)]
 
         assert "".join(e.content for e in events if isinstance(e, TextDelta)) == "答えです。"
+
+
+async def test_選んだ文とページは最後の質問だけに添える() -> None:
+    from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+    from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+
+    requests = []
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        requests.append(
+            ([p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)], info)
+        )
+        yield "説明"
+
+    traces = []
+    engine = PydanticAIChatEngine(
+        model=FunctionModel(stream_function=respond), trace_sink=traces.append
+    )
+    first = MaterialPassage(uuid4(), 44, "以前の文")
+    history = (
+        Message(MessageId(uuid4()), MessageRole.USER, "前の質問", datetime.now(UTC), focus=first),
+        Message(MessageId(uuid4()), MessageRole.ASSISTANT, "前の回答", datetime.now(UTC)),
+    )
+    passage = PassageView(
+        MaterialPassage(uuid4(), 88, "今回の文"),
+        "今回の教材",
+        (PageText(87, "前頁"), PageText(88, "当頁")),
+    )
+    for view in (passage, PassageView(first, "別の教材", (PageText(44, "別の頁"),)), None):
+        async for _ in engine.stream_response("質問", history, passage=view):
+            pass
+    (prompts, info), (_, other), (normal, plain) = requests
+    assert prompts == [
+        "Page: 44\nPassage: 「以前の文」\n\n[Student]\n前の質問",
+        "[What the student is looking at]\nMaterial: 今回の教材\nPage: 88\nPassage: 「今回の文」\n\n"
+        "Texts of the pages:\n--- p.87 ---\n前頁\n--- p.88 ---\n当頁\n\n[Student]\n質問",
+    ]
+    assert normal == [prompts[0], "質問"]
+    assert info.instructions == other.instructions != plain.instructions
+    assert traces[0].question == "質問"
+    assert traces[0].passage == passage
+    assert traces[-1].passage is None

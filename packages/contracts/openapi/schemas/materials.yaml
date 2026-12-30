@@ -76,6 +76,12 @@ MaterialDetail:
     - $ref: '#/MaterialBase'
     - type: object
       properties:
+        passage_help_enabled:
+          type: boolean
+          description: |
+            この教材で選んだ文について質問できるか。true は質問できる、false は質問できない。
+            省略された場合も質問できない。クラウド版では省略される。
+          example: true
         source_uri:
           type: string
           nullable: true

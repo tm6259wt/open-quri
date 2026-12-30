@@ -1103,6 +1103,13 @@ class LectureDetail(BaseModel):
 
 
 class MaterialDetail(MaterialBase):
+    passage_help_enabled: Annotated[
+        bool | None,
+        Field(
+            description="この教材で選んだ文について質問できるか。true は質問できる、false は質問できない。\n省略された場合も質問できない。クラウド版では省略される。\n",
+            examples=[True],
+        ),
+    ] = None
     source_uri: Annotated[
         str | None,
         Field(
