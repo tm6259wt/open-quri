@@ -12,7 +12,9 @@ from uuid import UUID, uuid4
 from quri_chat_core.application.chat_engine import ChatEngine
 from quri_chat_core.application.chat_engine_event import TextDelta
 from quri_chat_core.application.chat_stream_event import StreamCompleted, ThreadConfirmed
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
+from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.domain.value_objects.user_id import UserId
@@ -321,9 +323,6 @@ class TestChatUseCaseTrace:
 
 
 def test_選んだ文と渡したページ番号を残し本文は書き出さない() -> None:
-    from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
-    from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
-
     record = _record(
         passage=PassageView(
             MaterialPassage(uuid4(), 3, "選んだ文"),

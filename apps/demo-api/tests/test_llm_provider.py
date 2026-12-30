@@ -1,11 +1,19 @@
 """LLM_PROVIDER ごとのチャットモデルと埋め込みの組み立てのテスト"""
 
+import json
+from uuid import uuid4
+
+import httpx
+from openai import AsyncOpenAI
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+from quri_chat_core.infrastructure.pydantic_ai_engine import PydanticAIChatEngine
 
 from src.config import AgentSettings
 from src.infrastructure.embeddings import GeminiEmbedder, OmlxEmbedder, OpenAIEmbedder
-from src.infrastructure.llm_provider import create_llm_provider
+from src.infrastructure.llm_provider import OmlxLlmProvider, create_llm_provider
 
 
 class TestCreateLlmProvider:
@@ -48,17 +56,6 @@ class TestCreateLlmProvider:
 
 
 async def test_oMLXには文を選んだときだけ低い推論レベルを送る() -> None:
-    import json
-    from uuid import uuid4
-
-    import httpx
-    from openai import AsyncOpenAI
-    from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
-    from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
-    from quri_chat_core.infrastructure.pydantic_ai_engine import PydanticAIChatEngine
-
-    from src.infrastructure.llm_provider import OmlxLlmProvider
-
     bodies = []
 
     def reply(request: httpx.Request) -> httpx.Response:

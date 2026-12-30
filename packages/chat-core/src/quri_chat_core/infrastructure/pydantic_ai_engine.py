@@ -61,19 +61,19 @@ from quri_chat_core.infrastructure.agent_run_state import (
     RetrievalToolFactory,
 )
 from quri_chat_core.infrastructure.answer_limits import AnswerLimits, is_figure_load
+from quri_chat_core.infrastructure.answer_policies import (
+    COMPLETION_RULE,
+    CONFIDENTIALITY_RULE,
+    HOMEWORK_RULE,
+    LATEX_RULE,
+)
 from quri_chat_core.infrastructure.capability_load_guard import CapabilityLoadGuard
 from quri_chat_core.infrastructure.figure_instructions import (
     FIGURE_INSTRUCTIONS,
     figure_capabilities,
 )
 from quri_chat_core.infrastructure.figure_review import FigureBlockReviewer, review_figure
-from quri_chat_core.infrastructure.passage_instructions import (
-    COMPLETION_RULE,
-    CONFIDENTIALITY_RULE,
-    HOMEWORK_RULE,
-    LATEX_RULE,
-    PASSAGE_RULES,
-)
+from quri_chat_core.infrastructure.passage_instructions import passage_rules
 from quri_chat_core.infrastructure.trace_record import TraceSink, build_trace_record
 
 logger = logging.getLogger(__name__)
@@ -171,7 +171,6 @@ def _media_type_from_source_uri(source_uri: str) -> str:
     return "application/octet-stream"
 
 
-_PASSAGE_RULES = PASSAGE_RULES.replace("{basis_tool}", _ANSWER_BASIS_TOOL_NAME)
 _ANSWER_RULES = (
     "You are an educational assistant. Answer students' questions carefully.\n"
     "If a learning context (course/lecture) is specified, answer within that scope "
@@ -200,6 +199,7 @@ _ANSWER_RULES = (
     f"{HOMEWORK_RULE}"
     f"{LATEX_RULE}"
 )
+_PASSAGE_RULES = passage_rules(_ANSWER_BASIS_TOOL_NAME)
 _LANGUAGE_RULE = (
     "Language rule: detect the language of the latest user message and respond in that same language. "
     "For any other language, respond in English."

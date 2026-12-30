@@ -35,8 +35,10 @@ from quri_chat_core.application.chat_engine_event import (
 )
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.retrieval import RetrievedBlock
+from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
+from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 from quri_chat_core.domain.value_objects.source_document import SourceDocument
 from quri_chat_core.infrastructure.agent_factory import DEFAULT_USAGE_LIMITS
@@ -1630,9 +1632,6 @@ class TestFigureKindsEnabled:
 
 
 async def test_選んだ文とページは最後の質問だけに添える() -> None:
-    from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
-    from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
-
     requests = []
 
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
