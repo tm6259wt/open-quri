@@ -88,8 +88,7 @@ class PassageQuestions:
             return await asyncio.shield(task)
         finally:
             pending.waiters -= 1
-            # 待つ人がいなくなったら、手元のモデルを次の質問に空ける。
-            # 作り終えた後は捨てる理由がないので、保存と記録を終えさせる
+            # 待つ人がいなければ、モデルを次の質問に空ける。作り終えた後は、保存まで終えさせる
             if not pending.waiters and pending.writing and not task.done():
                 # 止めている間に来た要求が、止まる作成を待たないように、先に外す
                 self._forget(message_id, pending)
