@@ -6,6 +6,7 @@ import {
   hydrateThreadFromServer,
   useChatStream,
   usePassageQuestion,
+  useQuestionSettingStore,
   useChatStore,
   useInstructorQuestionFlow,
   useMessageFeedback,
@@ -29,6 +30,7 @@ export type MaterialChatControls = Pick<
   MaterialScreenProps,
   | 'messages'
   | 'passageQuestions'
+  | 'questionSetting'
   | 'isLoading'
   | 'error'
   | 'operationError'
@@ -181,6 +183,7 @@ export function MaterialChat({
   }, [thread?.messages, serverThread?.messages, instructorQuestions])
 
   const passage = usePassage(materialId, messages)
+  const { enabled, setEnabled } = useQuestionSettingStore()
   const questions = usePassageQuestion(materialId, courseSlug)
   const handleSubmit = (text: string) => {
     // ストア未復元のまま送信すると既存スレッドへの追記が新規作成になる。
@@ -207,7 +210,7 @@ export function MaterialChat({
       focus: passage.focus,
       // 選んだ文は次の質問にも付いたままなので、問いは同じ文について一度だけ頼む
       onAnswerFinished: questions.beginSend(
-        passageHelpEnabled && !!passage.focus && !passage.asked
+        passageHelpEnabled && enabled && !!passage.focus && !passage.asked
       ),
       onThreadConfirmed: (realThreadId) => setActiveThread({ kind: 'confirmed', id: realThreadId }),
     })
@@ -244,6 +247,15 @@ export function MaterialChat({
   const chat: MaterialChatControls = {
     messages,
     passageQuestions: questions.controls,
+    questionSetting: passageHelpEnabled
+      ? {
+          enabled,
+          onChange: (next) => {
+            if (!next) questions.cancel()
+            setEnabled(next)
+          },
+        }
+      : undefined,
     isLoading,
     error,
     operationError: toOperationError(

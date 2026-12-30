@@ -194,6 +194,8 @@
   "material_note_create": "Créer une note",
   "material_note_new_placeholder": "Rédigez une note…",
   "material_note_body_aria": "Note",
+  "material_chat_settings": "Paramètres du chat",
+  "material_example_enabled": "Poser une question après l’explication",
   "material_example_writing": "Préparation d’une question sur un exemple du support…",
   "material_example_title": "Réfléchissez à l’exemple du support",
   "material_example_skip": "Passer",

@@ -1,9 +1,15 @@
 import { useCallback, useState, useRef, type ReactNode } from 'react'
-import { Download, History, PanelRightClose, Plus } from 'lucide-react'
+import { Download, History, PanelRightClose, Plus, Settings2 } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quri/ui/tabs'
 import { ImmersiveLayout } from '@/components/layout/ImmersiveLayout'
 import { PageCount } from '@/components/material/page-count'
 import { ChatPanel, ChatPanelHeader } from '@/components/ui/chat'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuCheckboxItem,
+} from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   ChatConversation,
@@ -39,7 +45,7 @@ export type MaterialChatProps = Partial<
     | 'instructorQuestion'
     | 'instructorQuestionDetail'
   >
->
+> & { questionSetting?: { enabled: boolean; onChange: (enabled: boolean) => void } }
 
 export type MaterialScreenProps = MaterialChatProps & {
   /** 新たに文を選んだときにチャットへ切り替え、入力欄へフォーカスする。 */
@@ -103,14 +109,18 @@ const noop = () => {}
 
 type MaterialChatHeaderActionsProps = Pick<
   MaterialChatPanelProps,
-  'onNewChat' | 'allChats' | 'onChatClick' | 'onRenameChat'
+  'questionSetting' | 'onNewChat' | 'allChats' | 'onChatClick' | 'onRenameChat'
 >
 
-const hasChatHeaderActions = ({ allChats = [], onNewChat }: MaterialChatHeaderActionsProps) =>
-  allChats.length > 0 || onNewChat != null
+const hasChatHeaderActions = ({
+  allChats = [],
+  onNewChat,
+  questionSetting,
+}: MaterialChatHeaderActionsProps) =>
+  allChats.length > 0 || onNewChat != null || questionSetting != null
 
-/** チャット履歴と新規チャットのボタン */
 function MaterialChatHeaderActions({
+  questionSetting,
   onNewChat,
   allChats = [],
   onChatClick,
@@ -120,9 +130,28 @@ function MaterialChatHeaderActions({
   const [historyOpen, setHistoryOpen] = useState(false)
   const historyEditingRef = useRef(false)
 
-  if (!hasChatHeaderActions({ allChats, onNewChat })) return null
+  if (!hasChatHeaderActions({ allChats, onNewChat, questionSetting })) return null
   return (
     <span className="inline-flex items-center rounded-full border border-border glass px-1">
+      {questionSetting && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="p-2 text-secondary-foreground transition-colors hover:text-foreground tap-target"
+            aria-label={t('material_chat_settings')}
+          >
+            <Settings2 className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuCheckboxItem
+              checked={questionSetting.enabled}
+              onCheckedChange={questionSetting.onChange}
+              onSelect={(event) => event.preventDefault()}
+            >
+              {t('material_example_enabled')}
+            </DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {allChats.length > 0 && (
         <Popover
           open={historyOpen}
@@ -183,6 +212,7 @@ function SidePanelCloseButton({
 
 /** 教材ページのサイドバーに出すチャット。教材固有のヘッダーと空状態を共通チャットへ足す */
 export function MaterialChatPanel({
+  questionSetting,
   onNewChat,
   onClose,
   chats = [],
@@ -217,6 +247,7 @@ export function MaterialChatPanel({
       {!hideHeader && (
         <ChatPanelHeader>
           <MaterialChatHeaderActions
+            questionSetting={questionSetting}
             onNewChat={onNewChat}
             allChats={allChats}
             onChatClick={onChatClick}
@@ -307,6 +338,7 @@ function MaterialSidePanel({
         {hasChatHeaderActions(chatPanelProps) && (
           <ChatPanelHeader className="justify-end">
             <MaterialChatHeaderActions
+              questionSetting={chatPanelProps.questionSetting}
               onNewChat={chatPanelProps.onNewChat}
               allChats={chatPanelProps.allChats}
               onChatClick={chatPanelProps.onChatClick}

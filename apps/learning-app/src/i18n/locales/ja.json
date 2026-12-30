@@ -208,6 +208,8 @@
   "material_note_create": "付箋を作成",
   "material_note_new_placeholder": "付箋を書く…",
   "material_note_body_aria": "付箋",
+  "material_chat_settings": "チャットの設定",
+  "material_example_enabled": "説明のあとに問いを出す",
   "material_example_writing": "教材の例を使った問いを考えています…",
   "material_example_title": "教材の例で考えてみる",
   "material_example_skip": "スキップ",

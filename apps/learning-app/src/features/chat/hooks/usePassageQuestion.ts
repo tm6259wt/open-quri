@@ -65,5 +65,5 @@ export function usePassageQuestion(materialId: string, courseSlug: string) {
     cancel()
     setChoices(new Map())
   }
-  return { controls, beginSend, changeChat }
+  return { controls, beginSend, cancel, changeChat }
 }

@@ -194,6 +194,8 @@
   "material_note_create": "Crear nota",
   "material_note_new_placeholder": "Escribe una nota…",
   "material_note_body_aria": "Nota",
+  "material_chat_settings": "Configuración del chat",
+  "material_example_enabled": "Hacer una pregunta después de la explicación",
   "material_example_writing": "Preparando una pregunta sobre un ejemplo del material…",
   "material_example_title": "Piensa en el ejemplo del material",
   "material_example_skip": "Omitir",

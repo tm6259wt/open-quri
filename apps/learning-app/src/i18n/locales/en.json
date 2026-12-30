@@ -208,6 +208,8 @@
   "material_note_create": "Create note",
   "material_note_new_placeholder": "Write a note…",
   "material_note_body_aria": "Note",
+  "material_chat_settings": "Chat settings",
+  "material_example_enabled": "Ask a question after the explanation",
   "material_example_writing": "Preparing a question about an example in the material…",
   "material_example_title": "Think about the example",
   "material_example_skip": "Skip",

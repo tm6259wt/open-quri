@@ -194,6 +194,8 @@
   "material_note_create": "नोट बनाएँ",
   "material_note_new_placeholder": "नोट लिखें…",
   "material_note_body_aria": "नोट",
+  "material_chat_settings": "चैट की सेटिंग",
+  "material_example_enabled": "समझाने के बाद सवाल पूछें",
   "material_example_writing": "सामग्री के उदाहरण पर एक सवाल तैयार हो रहा है…",
   "material_example_title": "सामग्री के उदाहरण पर विचार करें",
   "material_example_skip": "छोड़ें",
