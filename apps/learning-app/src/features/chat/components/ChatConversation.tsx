@@ -43,6 +43,7 @@ import { useCopiedFlag } from '@/lib/useCopiedFlag'
 import { useTranslation } from '@/i18n/messages'
 import { getContentLocaleAttributes } from '@/lib/content-locale'
 import { ScrollToBottomButton } from '@/components/ui/scroll-to-bottom-button'
+import { useShowSentQuestion } from '../hooks/useShowSentQuestion'
 import { InstructorQuestionDetailPanel } from './InstructorQuestionDetailPanel'
 import { InstructorQuestionCoachmark } from './InstructorQuestionCoachmark'
 import { InstructorQuestionPopover } from './InstructorQuestionPopover'
@@ -503,7 +504,7 @@ function UserMessage({
   }
 
   return (
-    <div className="group flex w-full flex-col items-end">
+    <div data-slot="chat-question" className="group flex w-full flex-col items-end">
       {quote}
       <div className="flex w-full justify-end">
         <div
@@ -661,11 +662,14 @@ export function ChatConversation({
   const t = useTranslation()
 
   const hasMessages = messages.length > 0
-  const containerRef = useRef<HTMLDivElement>(null)
   const instructorQuestionDetailTriggerRef = useRef<HTMLButtonElement>(null)
   const latestConversationMessageIndex = messages.reduce(
     (latest, message, index) => (message.role === 'instructor_question_status' ? latest : index),
     -1
+  )
+
+  const { listRef, showSentQuestion } = useShowSentQuestion(
+    messages.filter((message) => message.role === 'user').length
   )
 
   const lastMessage = messages[latestConversationMessageIndex]
@@ -687,7 +691,9 @@ export function ChatConversation({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     const trimmed = inputValue.trim() || emptyMessage
-    if (trimmed && !isLoading && !isSwitchingVersion) onSubmit(trimmed)
+    if (!trimmed || isLoading || isSwitchingVersion) return
+    showSentQuestion()
+    onSubmit(trimmed)
   }
 
   return (
@@ -713,7 +719,7 @@ export function ChatConversation({
 
         {/* スクロールバー出現で本文幅が変わらないよう gutter を先に確保する */}
         <div
-          ref={containerRef}
+          ref={listRef}
           data-slot="chat-screen-messages"
           className="flex-1 overflow-y-auto [scrollbar-gutter:stable]"
         >
@@ -891,7 +897,7 @@ export function ChatConversation({
                   {/* 最初のトークン待ちも phase=null で表示し、応答ターン完了まで進行中表示を途切れさせない */}
                   {isLoading && <StreamingStatus phase={streamingStatus?.phase ?? null} />}
                 </div>
-                <ScrollToBottomButton scrollContainerRef={containerRef} />
+                <ScrollToBottomButton scrollContainerRef={listRef} />
               </div>
             </div>
           )}
