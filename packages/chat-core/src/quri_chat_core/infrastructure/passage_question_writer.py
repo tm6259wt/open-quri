@@ -14,7 +14,7 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserProm
 from pydantic_ai.models import Model
 
 from quri_chat_core.domain.value_objects.passage_view import PassageView
-from quri_chat_core.infrastructure.pydantic_ai_engine import _passage_prompt
+from quri_chat_core.infrastructure.passage_prompt import passage_prompt
 
 _OPEN = re.compile(
     r"何|なに|どう|どの|どれ|どちら|どんな|どこ|なぜ|いつ|いくつ|"
@@ -23,13 +23,14 @@ _OPEN = re.compile(
 )
 _POSITION = re.compile(
     r"[左右](?:側|上|下|端|の|に)|[上下](?:部|段|側|端|の(?:図|表|グラフ|例|写真|イラスト|段落|文章))|"
-    r"(?:ページ|図|表|グラフ)の?[左右上下]|中央|真ん中|"
+    r"(?:ページ|図|表|グラフ)の?[左右上下]|中央(?!値)|真ん中|"
     r"\b(?:left|right|top|bottom|middle|center)\b"
     r"(?:[- ](?:hand|side|corner|figure|chart|table|graph|image|example|of|panel|row|column)\b|[.,?!]|$)|"
     r"\b(?:on|at|to|in) (?:the )?(?:left|right|top|bottom|middle|center)\b",
     re.IGNORECASE,
 )
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# 「1 つ目」「3 つのうち」のような 1 桁の数は、教材の値ではなく数え方のことが多いので、調べない
+_NUMBER = re.compile(r"\d+\.\d+|\d{2,}")
 
 
 def question_problems(text: str, view: PassageView) -> list[str]:
@@ -168,7 +169,7 @@ class PydanticAIPassageQuestionWriter:
 
     async def write(self, *, view: PassageView, question: str, explanation: str) -> str | None:
         history = [
-            ModelRequest(parts=[UserPromptPart(content=_passage_prompt(view, question))]),
+            ModelRequest(parts=[UserPromptPart(content=passage_prompt(view, question))]),
             ModelResponse(parts=[TextPart(content=explanation)]),
         ]
         prompt = "Write the question now."

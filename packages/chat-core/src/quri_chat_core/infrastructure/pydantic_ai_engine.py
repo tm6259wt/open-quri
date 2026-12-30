@@ -14,7 +14,6 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
-    BinaryContent,
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     ModelRequest,
@@ -48,7 +47,6 @@ from quri_chat_core.application.chat_engine_event import (
 )
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.retrieval import RetrievedBlock
-from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.passage_view import PassageView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
@@ -78,6 +76,7 @@ from quri_chat_core.infrastructure.figure_instructions import (
 )
 from quri_chat_core.infrastructure.figure_review import FigureBlockReviewer, review_figure
 from quri_chat_core.infrastructure.passage_instructions import passage_rules
+from quri_chat_core.infrastructure.passage_prompt import passage_prompt, selected_passage
 from quri_chat_core.infrastructure.trace_record import TraceSink, build_trace_record
 
 logger = logging.getLogger(__name__)
@@ -209,22 +208,6 @@ _LANGUAGE_RULE = (
 )
 _BASE_SYSTEM_PROMPT = _ANSWER_RULES + _LANGUAGE_RULE
 _PASSAGE_SYSTEM_PROMPT = passage_rules(_ANSWER_BASIS_TOOL_NAME) + _LANGUAGE_RULE
-
-
-def _selection(focus: MaterialPassage) -> str:
-    return f"Page: {focus.page_number}\nPassage: 「{focus.text}」"
-
-
-def _passage_prompt(view: PassageView, message: str) -> str | list[str | BinaryContent]:
-    pages = "\n".join(f"--- p.{page.page_number} ---\n{page.text}" for page in view.pages)
-    context = (
-        f"[What the student is looking at]\nMaterial: {view.material_title}\n"
-        f"{_selection(view.passage)}\n\nTexts of the pages:\n{pages}"
-    )
-    student = f"[Student]\n{message}"
-    if picture := view.picture:
-        return [context, BinaryContent(data=picture.data, media_type=picture.media_type), student]
-    return f"{context}\n\n{student}"
 
 
 def _select_cited_blocks(
@@ -517,7 +500,7 @@ class PydanticAIChatEngine:
 
         async def _run(view: PassageView | None) -> AgentRunResult[str]:
             return await agent.run(
-                _passage_prompt(view, message) if view else message,
+                passage_prompt(view, message) if view else message,
                 model_settings=ModelSettings(thinking="low") if view else None,
                 deps=deps,
                 message_history=pydantic_history,
@@ -678,7 +661,7 @@ class PydanticAIChatEngine:
             if msg.role == MessageRole.USER:
                 content = msg.content
                 if msg.focus:
-                    content = f"{_selection(msg.focus)}\n\n[Student]\n{content}"
+                    content = f"{selected_passage(msg.focus)}\n\n[Student]\n{content}"
                 pydantic_history.append(ModelRequest(parts=[UserPromptPart(content=content)]))
             elif msg.role == MessageRole.ASSISTANT:
                 content = msg.content

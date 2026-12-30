@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 import pytest
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -28,7 +29,7 @@ _VIEW = PassageView(MaterialPassage(uuid4(), 1, "選んだ文"), "教材", (Page
         "What changes on the left?",
         "How does the top chart change?",
         "What changes on the bottom right?",
-        "2を使うと何が変わりますか？",
+        "27を使うと何が変わりますか？",
         "0.55ならどうなりますか？",
         "Does this change anything?",
         "何が変わりますか？なぜですか？",
@@ -42,6 +43,8 @@ def test_閉じた問いや位置や文字にない数を戻す(text):
     "text",
     [
         "12を0.5にすると、どうなりますか？",
+        "1つ目の例を外すと、何が変わりますか？",
+        "外れた値を足すと、中央値はどう変わりますか？",
         "上昇すると何が変わりますか？",
         "What would happen?",
         "What changes at 0.5?",
@@ -102,8 +105,6 @@ async def test_二回作り直しても指摘が残れば出さない():
 
 
 async def test_空白だけの出力を問いなしの判断にしない():
-    from pydantic_ai.exceptions import UnexpectedModelBehavior
-
     replies = [("Question", {"question": "   ", "main_point": "要点", "answer": "下書き"})] * 3
     writer = PydanticAIPassageQuestionWriter(_model(replies, []))
     with pytest.raises(UnexpectedModelBehavior):
