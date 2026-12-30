@@ -70,3 +70,24 @@ it('チャットでは以前の問いも本文だけを表示する', () => {
   expect(screen.getByText('何が残る？')).toBeVisible()
   expect(screen.queryByRole('button', { name: /スキップ|もう一度見る/ })).toBeNull()
 })
+
+it('囲んだ所についての質問の上に、ページと囲んだ所の札が出て、押すとそのページへ移る', () => {
+  const focus = {
+    type: 'material_region' as const,
+    material_id: 'lru',
+    page_number: 2,
+    box: { left: 0.1, top: 0.6, width: 0.4, height: 0.2 },
+  }
+  const jump = vi.fn()
+  render(
+    <ChatConversation
+      messages={[{ id: 'q', role: 'user', content: 'これは何ですか？', focus }]}
+      passageNavigation={{ materialId: 'lru', count: 3, jump }}
+      inputValue=""
+      onInputChange={() => {}}
+      onSubmit={() => {}}
+    />
+  )
+  fireEvent.click(screen.getByRole('button', { name: /p\.2.*囲んだ所/ }))
+  expect(jump).toHaveBeenCalledWith(focus, 2)
+})

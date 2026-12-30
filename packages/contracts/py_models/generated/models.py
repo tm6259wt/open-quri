@@ -336,9 +336,29 @@ class MaterialPassage(BaseModel):
     text: Annotated[str, Field(max_length=2000, min_length=1)]
 
 
-class MessageFocus(RootModel[MaterialPassage]):
+class PageBox(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    left: Annotated[float, Field(ge=0.0, lt=1.0)]
+    top: Annotated[float, Field(ge=0.0, lt=1.0)]
+    width: Annotated[float, Field(gt=0.0, le=1.0)]
+    height: Annotated[float, Field(gt=0.0, le=1.0)]
+
+
+class MaterialRegion(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["material_region"]
+    material_id: UUID
+    page_number: Annotated[int, Field(ge=1)]
+    box: PageBox
+
+
+class MessageFocus(RootModel[MaterialPassage | MaterialRegion]):
     root: Annotated[
-        MaterialPassage,
+        MaterialPassage | MaterialRegion,
         Field(
             description="この質問が教材のどこについてのものかを示す。",
             discriminator="type",

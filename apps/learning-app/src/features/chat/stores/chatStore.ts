@@ -105,6 +105,7 @@ export function generateId(): string {
 }
 
 export type MessageFocus = components['schemas']['MessageFocus']
+export type MaterialPassage = components['schemas']['MaterialPassage']
 
 /** 表示用メッセージ型（サーバーメッセージ + ストリーミング中メッセージ共通） */
 export interface ChatMessage {

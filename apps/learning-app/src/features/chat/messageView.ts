@@ -79,12 +79,13 @@ export function toChatMessageItemFromServer(m: ServerChatMessage): ChatMessageIt
   }
 }
 
-/** 同じ教材の同じページの、同じ文を選んだ質問か */
+/** 同じ教材の同じページで、同じ文か同じ範囲についての質問か */
 export function isSameFocus(a?: MessageFocus, b?: MessageFocus) {
-  return (
-    a !== undefined &&
-    a.material_id === b?.material_id &&
-    a.page_number === b.page_number &&
-    a.text === b.text
-  )
+  if (a?.material_id !== b?.material_id || a?.page_number !== b?.page_number) return false
+  if (a?.type === 'material_passage' && b?.type === 'material_passage') return a.text === b.text
+  if (a?.type === 'material_region' && b?.type === 'material_region')
+    return (['left', 'top', 'width', 'height'] as const).every(
+      (side) => a.box[side] === b.box[side]
+    )
+  return false
 }
