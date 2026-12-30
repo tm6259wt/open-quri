@@ -361,6 +361,7 @@ class PydanticAIChatEngine:
         pending_reasoning_id: str | None = None
         collected_reasoning: dict[str, list[str]] = {}
         emitted_text_length = 0
+        has_visible_text = False
         citation_marker_filter = _CitationMarkerFilter()
         # 図を書かせるときは、回答の図を出す前に見直す（quri#2041 の ADR）
         review_usage = RunUsage()
@@ -383,8 +384,26 @@ class PydanticAIChatEngine:
             _ctx: RunContext[AgentRunState],
             events: Any,
         ) -> None:
-            """event_stream_handler: reasoning/tool/text イベントをキューに送る。"""
-            nonlocal pending_reasoning_id, emitted_text_length
+            """event_stream_handler: reasoning/tool/text イベントをキューに送る。
+
+            モデルの応答 1 回ごと、ツールの実行 1 回ごとに呼ばれる。
+            """
+            nonlocal pending_reasoning_id
+            # 「教材で確認します。」のような検索の前の文と、検索の後の回答がつながらないように空ける
+            needs_break = has_visible_text
+
+            async def put_text(content: str) -> None:
+                nonlocal emitted_text_length, has_visible_text, needs_break
+                emitted_text_length += len(content)
+                filtered = citation_marker_filter.feed(content)
+                if not filtered:
+                    return
+                has_visible_text = has_visible_text or bool(filtered.strip())
+                if needs_break:
+                    filtered = f"\n\n{filtered}"
+                    needs_break = False
+                await event_queue.put(TextDelta(content=filtered))
+
             async for event in events:
                 match event:
                     case PartStartEvent(part=ThinkingPart() as part):
@@ -398,16 +417,10 @@ class PydanticAIChatEngine:
                         if pending_reasoning_id is not None and delta.content_delta:
                             collected_reasoning[pending_reasoning_id].append(delta.content_delta)
                     case PartStartEvent(part=TextPart() as part) if part.content:
-                        emitted_text_length += len(part.content)
-                        filtered = citation_marker_filter.feed(part.content)
-                        if filtered:
-                            await event_queue.put(TextDelta(content=filtered))
+                        await put_text(part.content)
                     case PartDeltaEvent(delta=TextPartDelta() as delta):
                         if delta.content_delta:
-                            emitted_text_length += len(delta.content_delta)
-                            filtered = citation_marker_filter.feed(delta.content_delta)
-                            if filtered:
-                                await event_queue.put(TextDelta(content=filtered))
+                            await put_text(delta.content_delta)
                     case PartStartEvent(part=ToolCallPart() as part) if (
                         part.tool_name in self._visible_tools
                     ):

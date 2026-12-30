@@ -954,6 +954,45 @@ class TestStreamResponseWithToolFactories:
             block.material_id
         ]
 
+    @pytest.mark.parametrize(
+        ("before", "expected"),
+        [
+            pytest.param(
+                ["教材で", "確認します。"],
+                "教材で確認します。\n\n1 回の更新で動かす幅です。",
+                id="一言",
+            ),
+            pytest.param(["\ue200cite\ue201"], "1 回の更新で動かす幅です。", id="見えない印だけ"),
+            pytest.param(["\n"], "\n1 回の更新で動かす幅です。", id="空白だけ"),
+        ],
+    )
+    async def test_検索の前に見える文を書いたときだけ後の文を別の段落にする(
+        self, before: list[str], expected: str
+    ) -> None:
+        async def stream(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator[Any]:
+            if len(messages) == 1:
+                for text in before:
+                    yield text
+                yield {0: DeltaToolCall(name="keyword_search", json_args='{"query": "学習率"}')}
+            else:
+                yield "1 回の更新で"
+                yield "動かす幅です。"
+
+        retriever = MagicMock()
+        retriever.search = AsyncMock(return_value=[])
+        engine = PydanticAIChatEngine(
+            model=FunctionModel(stream_function=stream),
+            tool_factories=[
+                build_retrieval_tool_factory(
+                    retriever, tool_name="keyword_search", description="教材を検索する"
+                )
+            ],
+        )
+
+        events = [e async for e in engine.stream_response("質問", ())]
+
+        assert "".join(e.content for e in events if isinstance(e, TextDelta)) == expected
+
     async def test_source_documents_yielded_after_text_deltas(self) -> None:
         """SourceDocument が TextDelta の後に yield される"""
         block_id = UUID("22222222-2222-2222-2222-222222222222")
