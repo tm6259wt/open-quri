@@ -6,7 +6,7 @@ import {
   useCallback,
   useImperativeHandle,
 } from 'react'
-import type { Ref } from 'react'
+import type { MouseEvent, Ref } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import type { DocumentProps } from 'react-pdf'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -57,6 +57,18 @@ function addPageWindow(target: Set<number>, center: number, totalPages: number) 
   for (let page = start; page <= end; page++) {
     target.add(page)
   }
+}
+
+/** スクロールバーへの押下だけは通す */
+function stopSelection(event: MouseEvent) {
+  const container = event.currentTarget
+  const { left, top } = container.getBoundingClientRect()
+  const x = event.clientX - left - container.clientLeft
+  const y = event.clientY - top - container.clientTop
+  const onScrollbar =
+    event.target === container &&
+    (x < 0 || x >= container.clientWidth || y >= container.clientHeight)
+  if (!onScrollbar) event.preventDefault()
 }
 
 /** textLayer を残し canvas だけを仮想化する。外れたらページの画像資源を解放する（描画中なら PDF.js が完了後に再試行する） */
@@ -579,7 +591,8 @@ export function PdfViewer(props: PdfViewerProps) {
       {/* スクロールバーの出現で幅が縮み復元の着地がずれないよう、ガターを最初から確保する */}
       <div
         ref={ioRootRef}
-        style={props.drawing ? { userSelect: 'none' } : undefined}
+        // user-select で止めると全ページの文字のスタイルを計算し直し、148 ページの教材で 0.2 秒遅れる
+        onMouseDown={props.drawing ? stopSelection : undefined}
         className="flex w-full flex-1 overflow-auto px-4 py-4 [scrollbar-gutter:stable]"
       >
         {error && (

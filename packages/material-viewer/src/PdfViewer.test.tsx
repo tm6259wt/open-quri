@@ -1138,13 +1138,19 @@ describe('PdfViewer', () => {
 
     it('囲む間だけ文字選択を止め、Esc で終了を知らせる', async () => {
       const { surface, page, drawing, stop } = await startDrawing()
-      const container = page.closest<HTMLElement>('.overflow-auto')!
-      expect(container.style.userSelect).toBe('none')
+      // ブラウザは、止められていないマウスの押下から文字の選択を始める
+      const startsSelection = () => fireEvent.mouseDown(page)
+      expect(startsSelection()).toBe(false)
+      const margin = page.closest('.overflow-auto')!
+      Object.defineProperties(margin, { clientWidth: { value: 590 }, clientHeight: { value: 400 } })
+      expect(fireEvent.mouseDown(margin, { clientX: 5, clientY: 50 })).toBe(false)
+      const onScrollbar = { clientX: 595, clientY: 50 }
+      expect(fireEvent.mouseDown(margin, onScrollbar)).toBe(true)
       fireEvent.keyDown(document, { key: 'Escape' })
       expect(drawing.onCancel).toHaveBeenCalledOnce()
       stop()
       expect(surface).not.toBeInTheDocument()
-      expect(container.style.userSelect).toBe('')
+      expect(startsSelection()).toBe(true)
       fireEvent.keyDown(document, { key: 'Escape' })
       expect(drawing.onCancel).toHaveBeenCalledOnce()
     })
