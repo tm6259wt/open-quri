@@ -1,4 +1,5 @@
 import type { components } from '@quri/contracts/types'
+import type { MaterialFullViewerProps } from '@quri/material-viewer'
 import { Children, Fragment, isValidElement, type ReactNode, useRef, useState } from 'react'
 import { Download, ExternalLink, FolderOpen, ZoomIn, ZoomOut } from 'lucide-react'
 import { ErrorBoundary } from 'react-error-boundary'
@@ -61,12 +62,21 @@ function joinHeaderActions(...groups: ReactNode[]) {
 }
 
 export type MaterialViewerContent = {
-  content: ReactNode
+  /** 選択後の操作と、質問した文の印を PDF に渡す。 */
+  content: (
+    passage: Pick<MaterialFullViewerProps, 'markedPassage' | 'renderPassageAction'>
+  ) => ReactNode
+  /** 文について質問できる PDF のページ数。対象外なら null。 */
+  passagePages: number | null
   headerActions: ReactNode
   headerStandaloneActions: ReactNode
   annotationViewer: AnnotationViewer | null
   getCurrentPage: () => NewNotePageRef | null
-  goToPage: (pageNumber: number) => boolean
+  /** 手で元のページに戻ったときも戻る操作を隠すための表示位置。 */
+  currentPage: number | null
+  /** 全ページが収まる場合はスクロール通知が来ないので、選択したページを明示する。 */
+  onPassagePageChange: (page: number) => void
+  goToPage: PdfViewerHandle['goToPage']
 }
 
 type MaterialViewerProps = {
@@ -235,29 +245,37 @@ export function MaterialViewer({
     </div>
   )
 
-  const content = contentUrl ? (
-    <ErrorBoundary resetKeys={[viewerKey]} fallback={unavailable}>
-      <MaterialFullViewer
-        // key を外すと教材・ドキュメントの切替時に initialPage が読み直されない。
-        key={viewerKey}
-        url={contentUrl}
-        revisedAt={selected.revisedAt}
-        onPageChange={handlePageChange}
-        onLoadSuccess={setTotalPages}
-        theme={theme}
-        zoom={zoom}
-        initialPage={initialPage}
-        ref={viewerRef}
-      />
-    </ErrorBoundary>
-  ) : (
-    unavailable
-  )
+  const content: MaterialViewerContent['content'] = (passage) =>
+    contentUrl ? (
+      <ErrorBoundary resetKeys={[viewerKey]} fallback={unavailable}>
+        <MaterialFullViewer
+          {...passage}
+          // key を外すと教材・ドキュメントの切替時に initialPage が読み直されない。
+          key={viewerKey}
+          url={contentUrl}
+          revisedAt={selected.revisedAt}
+          onPageChange={handlePageChange}
+          onLoadSuccess={setTotalPages}
+          theme={theme}
+          zoom={zoom}
+          initialPage={initialPage}
+          ref={viewerRef}
+        />
+      </ErrorBoundary>
+    ) : (
+      unavailable
+    )
 
   return (
     <MaterialViewerSlot
       viewer={{
         content,
+        passagePages:
+          material.passage_help_enabled === true &&
+          contentUrl &&
+          detectMaterialType(contentUrl) === 'pdf'
+            ? (totalPages ?? 0)
+            : null,
         headerActions: joinHeaderActions(viewerActions, downloadAction, colabHeaderLinks),
         headerStandaloneActions: colabStandaloneAction,
         annotationViewer,
@@ -265,7 +283,10 @@ export function MaterialViewer({
           annotationViewer?.kind === 'pdf' && currentPage != null
             ? { documentId: annotationViewer.documentId, pageNumber: currentPage }
             : null,
-        goToPage: (pageNumber) => viewerRef.current?.goToPage(pageNumber) ?? false,
+        currentPage,
+        onPassagePageChange: setCurrentPage,
+        goToPage: (pageNumber, passage) =>
+          viewerRef.current?.goToPage(pageNumber, passage) ?? false,
       }}
     >
       {children}

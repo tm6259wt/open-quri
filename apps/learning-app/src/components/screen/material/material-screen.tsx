@@ -1,17 +1,18 @@
-import { useState, useRef, type ReactNode } from 'react'
+import { useCallback, useState, useRef, type ReactNode } from 'react'
 import { Download, History, PanelRightClose, Plus } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quri/ui/tabs'
 import { ImmersiveLayout } from '@/components/layout/ImmersiveLayout'
+import { PageCount } from '@/components/material/page-count'
 import { ChatPanel, ChatPanelHeader } from '@/components/ui/chat'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   ChatConversation,
   type ChatConversationProps,
+  type ChatMessageItem,
   ChatHistoryList,
   type ChatHistoryItem,
 } from '@/features/chat'
 import { useTranslation } from '@/i18n/messages'
-import { PageCount } from '@/components/material/page-count'
 
 // --- 型定義 ---
 
@@ -27,6 +28,9 @@ export type MaterialChatProps = Partial<
     | 'onSubmit'
     | 'suggestions'
     | 'placeholder'
+    | 'emptyMessage'
+    | 'inputPrefix'
+    | 'passageNavigation'
     | 'onCitationClick'
     | 'onFeedback'
     | 'pendingFeedbackMessageIds'
@@ -37,6 +41,8 @@ export type MaterialChatProps = Partial<
 >
 
 export type MaterialScreenProps = MaterialChatProps & {
+  /** 新たに文を選んだときにチャットへ切り替え、入力欄へフォーカスする。 */
+  selectedPassage?: ChatMessageItem['focus']
   /** メインコンテンツ領域（PDF ビューア等） */
   children: ReactNode
   /** 閉じるボタン押下時のコールバック */
@@ -76,6 +82,8 @@ export type MaterialScreenProps = MaterialChatProps & {
 // --- チャットパネル ---
 
 export type MaterialChatPanelProps = MaterialChatProps & {
+  /** パネルを開いてから質問を書き始められるようにする入力欄の参照。 */
+  inputRef?: ChatConversationProps['inputRef']
   /** 新規チャット作成 */
   onNewChat?: () => void
   /** パネルを閉じる */
@@ -332,6 +340,7 @@ export function MaterialScreen({
   headerActions,
   headerStandaloneActions,
   chatPanelOpen = false,
+  selectedPassage,
   onToggleChatPanel,
   onNewChat,
   chats,
@@ -347,6 +356,17 @@ export function MaterialScreen({
   // パネルを閉じると中身もアンマウントされる。開き直したときに同じタブを表示できるよう、選んだタブはこの画面の state に置く
   const [sidePanelTab, setSidePanelTab] = useState<SidePanelTab>('chat')
 
+  const [previousSelection, setPreviousSelection] = useState(selectedPassage)
+  if (previousSelection !== selectedPassage) {
+    setPreviousSelection(selectedPassage)
+    if (selectedPassage) setSidePanelTab('chat')
+  }
+  const inputRef = useCallback(
+    (input: HTMLTextAreaElement | null) => {
+      if (selectedPassage) input?.focus({ preventScroll: true })
+    },
+    [selectedPassage]
+  )
   const handleTogglePanel = () => {
     if (onToggleChatPanel) {
       onToggleChatPanel()
@@ -373,6 +393,7 @@ export function MaterialScreen({
     ) : undefined)
 
   const chatPanelProps = {
+    inputRef,
     ...chatProps,
     onNewChat,
     chats,

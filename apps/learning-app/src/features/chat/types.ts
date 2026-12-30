@@ -1,12 +1,13 @@
 import type { CitationSourceItem } from '@/components/ui/citation-sources'
 import type { InstructorQuestionDetailItem } from './components/InstructorQuestionDetailPanel'
-import type { TraceStepItem } from './stores/chatStore'
+import type { MessageFocus, TraceStepItem } from './stores/chatStore'
 
 /** 共通チャットのタイムラインに並べる表示モデル。 */
 export type ChatMessageItem = {
   id: string
   role: 'user' | 'assistant' | 'instructor_question_status'
   content: string
+  focus?: MessageFocus
   citations?: CitationSourceItem[]
   /** 当該ユーザーが付けたフィードバック。null/未定義は未選択。 */
   feedback?: 'good' | 'bad' | null

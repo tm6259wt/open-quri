@@ -13,6 +13,8 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, FileX } from 'lucide-react'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
+import { passageRange, type PagePassage } from './pageText'
+import { centerPassage, PassageOverlay, type PassageProps } from './PassageOverlay'
 import { stableCacheKey } from './stableCacheKey'
 import { PdfSkeleton } from './PdfSkeleton'
 
@@ -114,19 +116,20 @@ export type PdfViewerPreviewProps = PdfViewerCommonProps & {
 }
 
 /** 全ページの縦スクロール表示。canvas は可視ページと前後だけに描き、textLayer は全ページ残す（issue #1227） */
-export type PdfViewerFullProps = PdfViewerCommonProps & {
-  mode: 'full'
-  /** コンテナ幅に対する倍率（0.25〜4.0、デフォルト 1.0＝全幅1枚） */
-  zoom?: number
-  /** 復元先ページ（1-based）。mount 時の値だけを使い、2 未満・非整数は復元しない */
-  initialPage?: number
-  /** 表示後のページ移動を受け付ける（initialPage と違い範囲外を丸めない） */
-  ref?: Ref<PdfViewerHandle>
-}
+export type PdfViewerFullProps = PdfViewerCommonProps &
+  PassageProps & {
+    mode: 'full'
+    /** コンテナ幅に対する倍率（0.25〜4.0、デフォルト 1.0＝全幅1枚） */
+    zoom?: number
+    /** 復元先ページ（1-based）。mount 時の値だけを使い、2 未満・非整数は復元しない */
+    initialPage?: number
+    /** 表示後のページ移動を受け付ける（initialPage と違い範囲外を丸めない） */
+    ref?: Ref<PdfViewerHandle>
+  }
 
 export type PdfViewerHandle = {
-  /** 指定ページ（1-based）の先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
-  goToPage: (page: number) => boolean
+  /** 指定ページ（1-based）の文を中央に表示し、文がない場合はページ先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
+  goToPage: (page: number, passage?: Pick<PagePassage, 'text' | 'occurrence'>) => boolean
 }
 
 export type PdfViewerProps = PdfViewerPreviewProps | PdfViewerFullProps
@@ -305,7 +308,7 @@ export function PdfViewer(props: PdfViewerProps) {
   useImperativeHandle(
     props.mode === 'full' ? props.ref : undefined,
     () => ({
-      goToPage: (page: number) => {
+      goToPage: (page, passage) => {
         // 寸法と幅の確定前は着地がずれ、幅 0（非表示）では動かないまま復元の待機だけが消える
         if (numPages == null || pageDims == null || !pageWidth) return false
         if (!Number.isInteger(page) || page < 1 || page > numPages) return false
@@ -313,7 +316,13 @@ export function PdfViewer(props: PdfViewerProps) {
         if (wrapper == null) return false
         // 復元の待機を残すと、IO の通知の抑止と幅変更時の再スクロールが移動を打ち消す
         pendingRestorePageRef.current = null
-        wrapper.scrollIntoView({ block: 'start', behavior: 'auto' })
+        const root = ioRootRef.current
+        const rect = passage && passageRange(wrapper, passage)?.getBoundingClientRect()
+        if (root && rect?.height) {
+          centerPassage(root, rect.left + rect.width / 2, rect.top + rect.height / 2)
+        } else {
+          wrapper.scrollIntoView({ block: 'start', behavior: 'auto' })
+        }
         return true
       },
     }),
@@ -571,7 +580,7 @@ export function PdfViewer(props: PdfViewerProps) {
                     data-page-number={pageNumber}
                     ref={registerPageRef(pageNumber)}
                     // PDF のページ地色は dark テーマでも白なので、範囲外のプレースホルダを白紙に見せる
-                    className="mx-auto mb-4 bg-white"
+                    className="relative mx-auto mb-4 bg-white"
                     style={{ width: pageWidth, height: wrapperHeight }}
                   >
                     {/* 範囲外は canvas と AnnotationLayer を外し、textLayer だけを残す */}
@@ -584,6 +593,14 @@ export function PdfViewer(props: PdfViewerProps) {
                 )
               })}
           </Document>
+        )}
+        {pageDims && (props.renderPassageAction || props.markedPassage) && (
+          <PassageOverlay
+            root={ioRootRef}
+            pageWidth={pageWidth}
+            renderPassageAction={props.renderPassageAction}
+            markedPassage={props.markedPassage}
+          />
         )}
       </div>
     </div>

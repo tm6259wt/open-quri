@@ -449,7 +449,12 @@ export const chatHandlers = [
     }
 
     // メッセージ内容に基づいてモック回答を取得
-    const mockResponse = getMockResponse(body.message)
+    const mockResponse = body.focus
+      ? {
+          response:
+            'p.2 の図では、最後に使ったのがいちばん前なのは C です。そこで C を捨てて D を入れます。次に E が来たときも、残っている物を最後に使った時刻で比べます。',
+        }
+      : getMockResponse(body.message)
     const sequenceId = crypto.randomUUID()
     if (body.parent?.type === 'sequence' && !findSequence(thread, body.parent.sequence_id)) {
       return HttpResponse.json({ detail: 'Sequence not found' }, { status: 404 })

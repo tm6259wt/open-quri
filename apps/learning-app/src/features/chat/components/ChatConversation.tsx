@@ -55,7 +55,8 @@ import type {
   ChatInstructorQuestionDetailConfig,
   ChatMessageItem,
 } from '../types'
-import type { StreamingState, ToolStep, TraceStepItem } from '../stores/chatStore'
+import { isSameFocus } from '../messageView'
+import type { MessageFocus, StreamingState, ToolStep, TraceStepItem } from '../stores/chatStore'
 
 // --- 型定義 ---
 
@@ -77,6 +78,12 @@ export type ScopeCourse = {
 export type ChatConversationProps = {
   /** メッセージ一覧 */
   messages: ChatMessageItem[]
+  /** 開いている教材の引用と回答中のページ番号から PDF に移動する。 */
+  passageNavigation?: {
+    materialId: string
+    count: number
+    jump: (focus: MessageFocus, page: number) => void
+  }
   /** 引用元カードクリック時のコールバック */
   onCitationClick?: (source: CitationSourceItem) => void
   /** ストリーミング中かどうか */
@@ -129,6 +136,10 @@ export type ChatConversationProps = {
   placeholder?: string
   /** 入力欄の上に表示する追加コンテンツ（コンテキスト表示等） */
   inputPrefix?: ReactNode
+  /** 空欄で送信したときに使う質問。省略すると空欄では送信できない。 */
+  emptyMessage?: string
+  /** 文を選んだ画面から質問欄にフォーカスを移すための参照。 */
+  inputRef?: React.Ref<HTMLTextAreaElement>
   /** フィードバック変更時のコールバック。next=null は解除。 */
   onFeedback?: (messageId: string, next: 'good' | 'bad' | null) => void
   /** フィードバック保存中のメッセージ ID 集合。連打によるレースを防ぐため、該当メッセージの Good/Bad ボタンは disabled になる。 */
@@ -299,12 +310,12 @@ function ScopeTreeItem({
 
 // --- メッセージアクション ---
 
-/** 講師への質問の既定質問文に使う、直前の user メッセージの本文。なければ空文字。 */
-function precedingUserContent(messages: ChatMessageItem[], idx: number): string {
+/** 講師への質問の初期値と、回答が参照する教材は、直前の質問から取る。 */
+function precedingUser(messages: ChatMessageItem[], idx: number) {
   for (let i = idx - 1; i >= 0; i--) {
-    if (messages[i].role === 'user') return messages[i].content
+    if (messages[i].role === 'user') return messages[i]
   }
-  return ''
+  return undefined
 }
 
 /** 講師とのやりとり本体は AI チャットに混ぜず、タイムラインにはステータスだけ出す。 */
@@ -398,7 +409,38 @@ function FeedbackButtons({
   )
 }
 
+function PassageQuote({
+  focus,
+  navigation,
+}: {
+  focus: MessageFocus
+  navigation?: ChatConversationProps['passageNavigation']
+}) {
+  const t = useTranslation()
+  const page = focus.page_number
+  const quote = (
+    <span className="flex min-w-0 items-center gap-2 border-s-2 border-accent ps-2 text-sm text-secondary-foreground">
+      <bdi className="shrink-0 font-medium">{t('material_note_page', { page })}</bdi>
+      <bdi className="truncate">{focus.text}</bdi>
+    </span>
+  )
+  return navigation?.materialId === focus.material_id && page <= navigation.count ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="max-w-[85%] tap-target-y"
+      onClick={() => navigation.jump(focus, page)}
+    >
+      {quote}
+    </Button>
+  ) : (
+    <div className="mb-1 max-w-[85%]">{quote}</div>
+  )
+}
+
 function UserMessage({
+  quote,
   message,
   isEditing,
   editDraft,
@@ -410,6 +452,7 @@ function UserMessage({
   onSwitchVersion,
 }: {
   message: ChatMessageItem
+  quote?: ReactNode
   isEditing: boolean
   editDraft: string
   actionsDisabled: boolean
@@ -458,6 +501,7 @@ function UserMessage({
 
   return (
     <div className="group flex w-full flex-col items-end">
+      {quote}
       <div className="flex w-full justify-end">
         <div
           dir="auto"
@@ -594,6 +638,9 @@ export function ChatConversation({
   emptyStateFooter,
   placeholder,
   inputPrefix,
+  emptyMessage,
+  inputRef,
+  passageNavigation,
   onFeedback,
   pendingFeedbackMessageIds,
   streamingStatus,
@@ -628,7 +675,7 @@ export function ChatConversation({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const trimmed = inputValue.trim()
+    const trimmed = inputValue.trim() || emptyMessage
     if (trimmed && !isLoading && !isSwitchingVersion) onSubmit(trimmed)
   }
 
@@ -713,12 +760,19 @@ export function ChatConversation({
                         />
                       )
                     }
+                    const previous = precedingUser(messages, idx)?.focus
                     if (msg.role === 'user') {
+                      const focus = msg.focus
                       // 回答が届くまでと、届かずに止まった質問では、ステップを質問の下に出す
                       return [
                         <UserMessage
                           key={msg.id}
                           message={msg}
+                          quote={
+                            focus && !isSameFocus(focus, previous) ? (
+                              <PassageQuote focus={focus} navigation={passageNavigation} />
+                            ) : null
+                          }
                           isEditing={editingMessageId === msg.id}
                           editDraft={editDraft}
                           actionsDisabled={isLoading || isSwitchingVersion}
@@ -737,7 +791,19 @@ export function ChatConversation({
                       <ChatMessage key={msg.id} role={msg.role}>
                         {msg.role === 'assistant' ? (
                           <>
-                            <ChatMarkdown dataImagesOnly>{msg.content}</ChatMarkdown>
+                            <ChatMarkdown
+                              dataImagesOnly
+                              pages={
+                                previous && passageNavigation?.materialId === previous.material_id
+                                  ? {
+                                      count: passageNavigation.count,
+                                      jump: (page) => passageNavigation.jump(previous, page),
+                                    }
+                                  : undefined
+                              }
+                            >
+                              {msg.content}
+                            </ChatMarkdown>
                             {msg.citations && msg.citations.length > 0 && (
                               <CitationSources
                                 sources={msg.citations}
@@ -765,7 +831,7 @@ export function ChatConversation({
                                     disabledReason={instructorQuestion.disabledReason}
                                     scopeLabel={instructorQuestion.scopeLabel}
                                     scopeLabelLocale={instructorQuestion.scopeLabelLocale}
-                                    initialQuestion={precedingUserContent(messages, idx)}
+                                    initialQuestion={precedingUser(messages, idx)?.content ?? ''}
                                     onSubmit={(question) =>
                                       instructorQuestion.onSubmit(msg.id, question)
                                     }
@@ -826,6 +892,7 @@ export function ChatConversation({
             <PromptInput onSubmit={handleSubmit} disabled={isLoading || isSwitchingVersion}>
               <PromptInputContextChips items={attachedContexts} onRemove={onDetachContext} />
               <PromptInputTextarea
+                ref={inputRef}
                 placeholder={inputPlaceholder}
                 value={inputValue}
                 onChange={(e) => onInputChange(e.target.value)}

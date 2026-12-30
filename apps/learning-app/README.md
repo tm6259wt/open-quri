@@ -139,7 +139,7 @@ trackEvent('material_view', {
 |---|---|
 | `material_view` | 教材詳細画面 (`MaterialPage`) で教材を内部ビューアで閲覧した時 |
 | `material_link_open` | 外部リンク教材をクリックして開こうとした時 |
-| `chat_message_send` | AI チャットでメッセージを送信した時 |
+| `chat_message_send` | AI チャットでメッセージを送信した時。教材ページでは、選んだ文を付けたかを `has_passage` で記録する |
 | `quiz_start` | 理解度チェックを開始した時 |
 | `quiz_answer` | 理解度チェックで問に回答またはスキップした時 |
 | `quiz_submit` | 理解度チェックの回答をサーバーへ提出し成功した時 |

@@ -300,3 +300,17 @@ describe('ChatMarkdown — 図の形式（quri-figure）', () => {
     expect(container.textContent).toContain('"kind"')
   })
 })
+
+it('実在するページだけに移動でき、リンク・数式・コードの番号はそのまま読む', () => {
+  const jump = vi.fn()
+  render(
+    <ChatMarkdown pages={{ count: 44, jump }}>
+      {'p.42、p.43〜44 p.45 [p.3](/) `p.4` $p.5$'}
+    </ChatMarkdown>
+  )
+  const buttons = screen.queryAllByRole('button')
+  expect(buttons.map((button) => button.textContent)).toEqual(['p.42', 'p.43'])
+  buttons[0].click()
+  expect(jump).toHaveBeenCalledWith(42)
+  expect(screen.getByText(/〜44 p.45/)).toBeVisible()
+})

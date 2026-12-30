@@ -1,0 +1,8 @@
+::highlight(quri-passage) {
+  background-color: color-mix(in srgb, var(--accent, Highlight) 28%, white);
+}
+
+/* 文字の重なりを不透明な一色で塗ってから、文字層全体を PDF に重ねる。 */
+.quri-marked-page .textLayer {
+  mix-blend-mode: multiply;
+}
