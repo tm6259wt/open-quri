@@ -46,7 +46,7 @@ export function PassageQuestionCard({
       className={
         skipped
           ? 'mt-3 flex items-center justify-between gap-1 text-sm text-muted-foreground'
-          : 'mt-3 flex scroll-mb-3 flex-col gap-2 rounded-xl border bg-muted/30 p-3 text-sm'
+          : 'mt-3 flex scroll-mb-14 flex-col gap-2 rounded-xl border bg-muted/30 p-3 text-sm'
       }
     >
       {skipped ? (
