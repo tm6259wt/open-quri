@@ -205,7 +205,7 @@ class ChatUseCase:
                 input_data.message,
                 history,
                 resolved_scope=input_data.resolved_scope,
-                # 選んだ文を扱わないエンジンもそのまま使えるように、あるときだけ渡す
+                # passage を受け取らないエンジン（テストの代役など）も動くように、あるときだけ渡す
                 **({"passage": passage} if passage else {}),
             )
             async for event in self._save_finished_tools(

@@ -1631,7 +1631,7 @@ class TestFigureKindsEnabled:
         assert "".join(e.content for e in events if isinstance(e, TextDelta)) == "答えです。"
 
 
-async def test_選んだ文とページは最後の質問だけに添える() -> None:
+async def test_ページの文字は最後の質問だけに_選んだ文はそれぞれの質問に添える() -> None:
     requests = []
 
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:

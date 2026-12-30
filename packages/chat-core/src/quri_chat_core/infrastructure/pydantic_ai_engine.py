@@ -199,12 +199,12 @@ _ANSWER_RULES = (
     f"{HOMEWORK_RULE}"
     f"{LATEX_RULE}"
 )
-_PASSAGE_RULES = passage_rules(_ANSWER_BASIS_TOOL_NAME)
 _LANGUAGE_RULE = (
     "Language rule: detect the language of the latest user message and respond in that same language. "
     "For any other language, respond in English."
 )
 _BASE_SYSTEM_PROMPT = _ANSWER_RULES + _LANGUAGE_RULE
+_PASSAGE_SYSTEM_PROMPT = passage_rules(_ANSWER_BASIS_TOOL_NAME) + _LANGUAGE_RULE
 
 
 def _selection(focus: MaterialPassage) -> str:
@@ -620,10 +620,10 @@ class PydanticAIChatEngine:
         explaining_passage: bool = False,
     ) -> str:
         """スコープ情報を含むシステムプロンプトを構築する"""
-        rules = _PASSAGE_RULES if explaining_passage else _ANSWER_RULES
+        base = _PASSAGE_SYSTEM_PROMPT if explaining_passage else _BASE_SYSTEM_PROMPT
         if figures_enabled:
-            rules += FIGURE_INSTRUCTIONS + "\n\n"
-        base = rules + _LANGUAGE_RULE
+            rules = base.removesuffix(_LANGUAGE_RULE)
+            base = f"{rules}{FIGURE_INSTRUCTIONS}\n\n{_LANGUAGE_RULE}"
         if resolved_scope is None:
             return base
 

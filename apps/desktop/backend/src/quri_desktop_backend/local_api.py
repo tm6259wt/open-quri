@@ -184,7 +184,7 @@ class ConnectedChatEngine:
                 message,
                 history,
                 resolved_scope=resolved_scope,
-                # 選んだ文を扱わないエンジンもそのまま使えるように、あるときだけ渡す
+                # passage を受け取らないエンジン（テストの代役など）も動くように、あるときだけ渡す
                 **({"passage": passage} if passage else {}),
             ):
                 yield event
