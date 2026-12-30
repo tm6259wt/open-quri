@@ -11,8 +11,9 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import Capability
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
+    BinaryContent,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -38,7 +39,7 @@ from quri_chat_core.domain.retrieval import RetrievedBlock
 from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
-from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+from quri_chat_core.domain.value_objects.passage_view import PagePicture, PageText, PassageView
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 from quri_chat_core.domain.value_objects.source_document import SourceDocument
 from quri_chat_core.infrastructure.agent_factory import DEFAULT_USAGE_LIMITS
@@ -1668,3 +1669,77 @@ async def test_ページの文字は最後の質問だけに_選んだ文はそ�
     assert traces[0].question == "質問"
     assert traces[0].passage == passage
     assert traces[-1].passage is None
+
+
+def _pictured_view() -> PassageView:
+    return PassageView(
+        MaterialPassage(uuid4(), 2, "選んだ文"),
+        "教材",
+        (PageText(2, "本文"),),
+        PagePicture(b"png", "image/png", 1280, 720),
+    )
+
+
+async def test_本文と質問の間に画像を挟んで一つのメッセージにする() -> None:
+    prompts = []
+
+    async def respond(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator[str]:
+        prompts.extend(
+            p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)
+        )
+        yield "説明"
+
+    engine = PydanticAIChatEngine(model=FunctionModel(stream_function=respond))
+    async for _ in engine.stream_response("質問", (), passage=_pictured_view()):
+        pass
+    assert prompts == [
+        [
+            "[What the student is looking at]\nMaterial: 教材\nPage: 2\nPassage: 「選んだ文」\n\n"
+            "Texts of the pages:\n--- p.2 ---\n本文",
+            BinaryContent(data=b"png", media_type="image/png"),
+            "[Student]\n質問",
+        ]
+    ]
+
+
+@pytest.mark.parametrize("status", [400, 415, 422])
+async def test_画像拒否なら一度だけ文字で再送する(
+    status: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    prompts = []
+
+    async def respond(messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator[str]:
+        prompts.extend(
+            p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)
+        )
+        if len(prompts) == 1:
+            raise ModelHTTPError(status, "text-only")
+        yield "説明"
+
+    engine = PydanticAIChatEngine(
+        model=FunctionModel(stream_function=respond, model_name="text-only")
+    )
+    events = [e async for e in engine.stream_response("質問", (), passage=_pictured_view())]
+    assert "".join(e.content for e in events if isinstance(e, TextDelta)) == "説明"
+    pictured, plain = prompts
+    assert plain == f"{pictured[0]}\n\n{pictured[2]}"
+    assert len(caplog.records) == 1
+    assert "text-only" in caplog.text and str(status) in caplog.text
+
+
+@pytest.mark.parametrize(("status", "started"), [(500, False), (400, True)])
+async def test_サーバーエラーや回答途中のエラーでは再送しない(status: int, started: bool) -> None:
+    calls = 0
+
+    async def respond(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator[str]:
+        nonlocal calls
+        calls += 1
+        if started:
+            yield "途中"
+        raise ModelHTTPError(status, "local")
+
+    engine = PydanticAIChatEngine(model=FunctionModel(stream_function=respond))
+    with pytest.raises(ModelHTTPError):
+        async for _ in engine.stream_response("質問", (), passage=_pictured_view()):
+            pass
+    assert calls == 1

@@ -8,7 +8,7 @@ from openai import AsyncOpenAI
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
-from quri_chat_core.domain.value_objects.passage_view import PageText, PassageView
+from quri_chat_core.domain.value_objects.passage_view import PagePicture, PageText, PassageView
 from quri_chat_core.infrastructure.pydantic_ai_engine import PydanticAIChatEngine
 
 from src.config import AgentSettings
@@ -55,7 +55,7 @@ class TestCreateLlmProvider:
         assert isinstance(provider.create_embedder(), OmlxEmbedder)
 
 
-async def test_oMLXには文を選んだときだけ低い推論レベルを送る() -> None:
+async def test_oMLXには文を選んだときだけ低い推論レベルとページ画像を送る() -> None:
     bodies = []
 
     def reply(request: httpx.Request) -> httpx.Response:
@@ -84,9 +84,17 @@ async def test_oMLXには文を選んだときだけ低い推論レベルを送�
             AsyncOpenAI(http_client=http, base_url="http://omlx.test/v1", api_key="fake")
         )
         engine = PydanticAIChatEngine(model=provider.create_chat_model("local"))
-        view = PassageView(MaterialPassage(uuid4(), 1, "文"), "教材", (PageText(1, "本文"),))
+        view = PassageView(
+            MaterialPassage(uuid4(), 1, "文"),
+            "教材",
+            (PageText(1, "本文"),),
+            PagePicture(b"png", "image/png", 1280, 720),
+        )
         for passage in (view, None):
             async for _ in engine.stream_response("質問", (), passage=passage):
                 pass
     assert bodies[0]["reasoning_effort"] == "low"
+    image = bodies[0]["messages"][-1]["content"][1]
+    assert image["type"] == "image_url"
+    assert image["image_url"]["url"] == "data:image/png;base64,cG5n"
     assert "reasoning_effort" not in bodies[1]

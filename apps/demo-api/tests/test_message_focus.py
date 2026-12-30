@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -137,6 +138,8 @@ async def test_2ページ前から次のページまでを存在する分だけ�
     assert response.status_code == 200
     assert fake_engine.passage is not None
     assert fake_engine.passage.material_title == "講座"
+    assert fake_engine.passage.picture is not None
+    assert fake_engine.passage.picture.height == 1280
     assert [(p.page_number, p.text) for p in fake_engine.passage.pages] == expected
 
 
@@ -213,3 +216,18 @@ async def test_機能を切っても前に選んだ文は読める(
     async with _open(disabled_app) as disabled:
         detail = await disabled.get(f"/v1/threads/{thread_id}")
     assert detail.json()["messages"][0]["focus"]["text"] == _PASSAGE["text"]
+
+
+async def test_画像を作れなくても文字で説明を返す(
+    client: AsyncClient,
+    ids: dict[str, str],
+    fake_engine: FakeChatEngine,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with patch("PIL.Image.Image.save", side_effect=OSError):
+        response = await _ask(client, ids["slides.pdf"])
+    assert "テスト応答です。" in response.text
+    assert fake_engine.passage is not None
+    assert fake_engine.passage.picture is None
+    assert fake_engine.passage.pages[2].text == "Third"
+    assert "画像" in caplog.text

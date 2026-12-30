@@ -78,6 +78,13 @@ def format_trace_json(
             "page_number": view.passage.page_number,
             "text": view.passage.text,
             "given_pages": [page.page_number for page in view.pages],
+            "picture": {
+                "width": picture.width,
+                "height": picture.height,
+                "bytes": len(picture.data),
+            }
+            if (picture := view.picture)
+            else None,
         }
         if view
         else None,
@@ -155,11 +162,14 @@ def format_trace_text(record: TraceRecord) -> str:
     if view := record.passage:
         focus = view.passage
         pages = ", ".join(str(page.page_number) for page in view.pages)
+        size = ""
+        if picture := view.picture:
+            size = f" {picture.width}×{picture.height} ({len(picture.data)} bytes)"
         lines.append(
             _line(
                 "[passage]",
                 _one_line(
-                    f"{view.material_title} p.{focus.page_number} 「{focus.text}」 ({pages})"
+                    f"{view.material_title} p.{focus.page_number} 「{focus.text}」 ({pages}){size}"
                 ),
             )
         )
