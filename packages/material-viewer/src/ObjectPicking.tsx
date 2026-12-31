@@ -221,6 +221,12 @@ export function ObjectPicking({
       stop()
     }
   }, [pdf, pageNumber])
+  useEffect(() => {
+    const page = layer.current?.parentElement
+    if (!hover || !page) return
+    page.classList.add('quri-object-page')
+    return () => page.classList.remove('quri-object-page')
+  }, [hover])
   return (
     <div ref={layer} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5]">
       {hover && (
