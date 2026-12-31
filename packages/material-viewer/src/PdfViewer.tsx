@@ -107,22 +107,24 @@ type ViewedPlace = PagePlace & {
   clientHeight: number
 }
 
-function viewedPlace(
-  root: HTMLElement,
-  { page, x, y }: PagePlace,
-  atTop = page.dataset.pageNumber === '1' && root.scrollTop <= 0
-): ViewedPlace {
+function viewedPlace(root: HTMLElement, place: PagePlace, atTop = false): ViewedPlace {
   const { scrollTop, scrollLeft, clientHeight } = root
-  return { page, x, y, atTop, scrollTop, scrollLeft, clientHeight }
+  return { ...place, atTop, scrollTop, scrollLeft, clientHeight }
 }
 
-/** 読む人が動かしていなければ、いまあるはずのスクロールの位置。中身が縮むと、ブラウザが端まで詰める */
-function restingScroll(root: HTMLElement, { scrollTop, scrollLeft }: ViewedPlace) {
-  const within = (value: number, end: number) => Math.sign(value) * Math.min(Math.abs(value), end)
-  return {
-    scrollTop: within(scrollTop, root.scrollHeight - root.clientHeight),
-    scrollLeft: within(scrollLeft, root.scrollWidth - root.clientWidth),
-  }
+/** 読む人が動かしていなければ true。中身が縮むと、ブラウザがスクロールの位置を端まで詰める */
+function atRest(root: HTMLElement, { scrollTop, scrollLeft }: ViewedPlace) {
+  const still = (now: number, before: number, end: number) =>
+    now === before || (Math.abs(before) > end && Math.abs(now) > end - 1)
+  return (
+    still(root.scrollTop, scrollTop, root.scrollHeight - root.clientHeight) &&
+    still(root.scrollLeft, scrollLeft, root.scrollWidth - root.clientWidth)
+  )
+}
+
+function placeInView(root: HTMLElement, pages: Map<number, HTMLDivElement>) {
+  const page = pages.get(pageAtCenter(root, pages))!
+  return viewedPlace(root, placeAtCenter(root, page), root.scrollTop <= 0)
 }
 
 /** スクロールバーへの押下だけは通す */
@@ -298,18 +300,10 @@ export function PdfViewer(props: PdfViewerProps) {
     if (frame && (frame.clientWidth !== root.clientWidth || !sameLength(frame.width, frameWidth)))
       return
     const viewed = viewedRef.current
-    const resting = viewed && restingScroll(root, viewed)
-    const stayed =
-      resting &&
-      sameLength(root.scrollTop, resting.scrollTop) &&
-      sameLength(root.scrollLeft, resting.scrollLeft)
-    if (stayed) Object.assign(viewed, resting)
-    else {
-      const center = pageAtCenter(root, pageRefs.current)
-      const place = placeAtCenter(root, pageRefs.current.get(center)!)
-      viewedRef.current = viewedPlace(root, place)
-    }
-    const page = Number(viewedRef.current!.page.dataset.pageNumber)
+    const place = viewed && atRest(root, viewed) ? viewed : placeInView(root, pageRefs.current)
+    const { scrollTop, scrollLeft } = root
+    viewedRef.current = { ...place, scrollTop, scrollLeft }
+    const page = Number(place.page.dataset.pageNumber)
     if (page === lastReportedPage.current) return
     lastReportedPage.current = page
     onPageChange(page)
@@ -334,8 +328,10 @@ export function PdfViewer(props: PdfViewerProps) {
     // 先頭を見ていた人には、はじめの行を見せたままにする
     const atTop = !mark && !!viewed?.atTop
     centerPlace(root, place)
-    if (atTop) root.scrollTop = 0
-    viewedRef.current = viewedPlace(root, place, atTop)
+    if (atTop) {
+      root.scrollTop = 0
+      viewedRef.current = { ...placeInView(root, pageRefs.current), x: place.x }
+    } else viewedRef.current = viewedPlace(root, place)
   }, [pageWidth, containerSize])
 
   useLayoutEffect(reportPage, [reportPage, containerSize])
@@ -481,7 +477,8 @@ export function PdfViewer(props: PdfViewerProps) {
             scrollToPage(root, wrapper)
           }
         }
-        viewedRef.current = viewedPlace(root, placeAtCenter(root, wrapper))
+        const atTop = page === 1 && root.scrollTop <= 0
+        viewedRef.current = viewedPlace(root, placeAtCenter(root, wrapper), atTop)
         // 端に近いページへの移動では、スクロールの位置が変わらず通知も来ないことがある
         reportPage()
         return true

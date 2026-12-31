@@ -719,6 +719,39 @@ describe('PdfViewer', () => {
     expect(centerOn(4, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
   })
 
+  it('全ページが収まる短い教材を開いて拡大しても、先頭が見えたままになる', async () => {
+    const onPageChange = vi.fn()
+    const props = { ...defaultProps, mode: 'full' as const, onPageChange }
+    const { rerender } = render(<PdfViewer {...props} zoom={0.25} />, { wrapper: Wrapper })
+    await waitForPagesReady(5)
+    const root = layoutPages(1600, 0)
+    fireEvent.scroll(root)
+    expect(onPageChange.mock.calls).toEqual([[3]])
+    rerender(<PdfViewer {...props} zoom={2} />)
+    expect(root.scrollTop).toBe(0)
+    expect(onPageChange.mock.calls).toEqual([[3], [1]])
+    root.scrollLeft = 700
+    fireEvent.scroll(root)
+    const { x } = centerOn(1, root)
+    rerender(<PdfViewer {...props} zoom={0.25} />)
+    rerender(<PdfViewer {...props} zoom={2} />)
+    expect(root.scrollTop).toBe(0)
+    expect(centerOn(1, root).x).toBeCloseTo(x, 5)
+  })
+
+  it('1px だけ動かしても、見ているページを決め直す', async () => {
+    const onPageChange = vi.fn()
+    render(<PdfViewer {...defaultProps} mode="full" zoom={0.25} onPageChange={onPageChange} />, {
+      wrapper: Wrapper,
+    })
+    await waitForPagesReady(5)
+    const root = layoutPages(1579, 0)
+    fireEvent.scroll(root)
+    root.scrollTop = 1
+    fireEvent.scroll(root)
+    expect(onPageChange.mock.calls).toEqual([[1], [5]])
+  })
+
   it('先頭を見ているときは、拡大しても先頭のままで、横の真ん中を保つ', async () => {
     const onPageChange = vi.fn()
     const props = { ...defaultProps, mode: 'full' as const, onPageChange }
@@ -744,6 +777,8 @@ describe('PdfViewer', () => {
     rerender(<PdfViewer {...props} zoom={0.5} />)
     resizeContainer(400, 1000)
     Object.defineProperty(root, 'clientHeight', { value: 500 })
+    // 並び直す前に届いた知らせで、高さの変化を見落とさない
+    fireEvent.scroll(root)
     resizeContainer(400, 500)
     expect(onPageChange.mock.calls).toEqual([[3], [2]])
   })
@@ -1544,6 +1579,12 @@ describe('PdfViewer', () => {
       resizeContainer(600, 400)
       expect(centerOn(5, root)).toEqual({ x: 0.5, y: expect.closeTo(0.5, 5) })
       expect(onPageChange.mock.calls).toEqual([[3], [5]])
+      const top = { left: 0, top: 0, width: 1, height: 0.1 }
+      act(() => {
+        expect(ref.current!.goToPage(1, { kind: 'region', box: top })).toBe(true)
+      })
+      resizeContainer(800, 400)
+      expect(root.scrollTop).toBe(0)
     })
 
     it('端に近くて真ん中に置けないページへ移っても、次に動かすまではそのページを知らせる', async () => {
