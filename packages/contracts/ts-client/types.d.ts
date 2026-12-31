@@ -414,7 +414,7 @@ export interface paths {
          *        `text-start` は最初の `text-delta` より前に1回だけ送信する。
          *     5. `text-end`: テキストブロック終了（id、`text-start` と同じID）
          *     6. `source-document`: 引用元ドキュメント（sourceType, title, excerpt等）— 0回以上送信
-         *     7. `data-sequence`: 保存された今回の往復の分岐メタデータ。正常な保存完了では必ず1回送信
+         *     7. `data-sequence`: 保存された今回の往復の分岐メタデータ。表示中のページをサーバーが質問に付けたときだけ data.focus にそのページを含める。正常な保存完了では必ず1回送信
          *     8. `finish-step`: ステップ完了
          *     9. `error`: エラー終了時のみ送信
          *     10. `finish`: メッセージ完了（reason）
@@ -1246,7 +1246,7 @@ export interface components {
             references: components["schemas"]["ContextReference"][];
             /** @description この質問の対象となる文、囲んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。 */
             focus?: components["schemas"]["MessageFocus"];
-            /** @description ユーザーの現在地（AI のコンテキスト補助用） */
+            /** @description 質問の送信時に見ていた場所。focus がないとき、表示中のページについての質問かを判断するために使う。location 自体は保存しない。 */
             location?: components["schemas"]["Location"];
         };
         UpdateThreadRequest: {
@@ -1602,6 +1602,8 @@ export interface components {
             slug?: string;
             /** @description ID（material, probing_result で使用） */
             id?: string;
+            /** @description 画面で開いている PDF のページ番号（material で使用） */
+            page_number?: number;
         };
         Location: {
             /** @description ユーザーの現在地を表すセグメント配列 */

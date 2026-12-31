@@ -1,5 +1,8 @@
 """ChatUseCase - LLM チャットストリーミングユースケース"""
 
+import asyncio
+import logging
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,6 +19,11 @@ from quri_chat_core.application.chat_stream_event import (
     ToolOutputAvailableEvent,
 )
 from quri_chat_core.application.chat_stream_reducer import ChatStreamReducer
+from quri_chat_core.application.page_question_sorter import (
+    PageQuestionSorter,
+    PageSortResult,
+    PageSortTrace,
+)
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.entities.sequence import Sequence
 from quri_chat_core.domain.entities.thread import Thread
@@ -23,7 +31,7 @@ from quri_chat_core.domain.errors import ThreadNotFoundError
 from quri_chat_core.domain.thread_repository import ThreadRepository
 from quri_chat_core.domain.trace.trace import Trace
 from quri_chat_core.domain.value_objects.context_reference import ContextReference
-from quri_chat_core.domain.value_objects.focus_view import FocusView, focus_of
+from quri_chat_core.domain.value_objects.focus_view import FocusView, PageView, focus_of
 from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
@@ -40,6 +48,18 @@ from quri_chat_core.domain.value_objects.user_id import UserId
 
 from src.application.catalog import ScopeResolver
 
+logger = logging.getLogger(__name__)
+
+# 手元のモデルで 1 秒ほどかかる。答えを待つ人を、見分けるためだけに長く待たせない
+_SORT_TIMEOUT_S = 5
+
+
+@dataclass(frozen=True)
+class OpenPage:
+    """選択がないときだけ使う、質問の対象の候補。"""
+
+    view: PageView
+
 
 @dataclass(frozen=True)
 class ChatInput:
@@ -54,7 +74,7 @@ class ChatInput:
     # None=アクティブパス末端を親とする通常送信。SequenceParent はその親→root を文脈に
     # 再生成（第二階層以降の編集）、RootParent は文脈なしで第一階層に作成（第一階層の編集）。
     parent: ParentRef | None = None
-    focus_view: FocusView | None = None
+    focus_view: FocusView | OpenPage | None = None
 
 
 class TraceRecorder(Protocol):
@@ -67,7 +87,13 @@ class TraceRecorder(Protocol):
         """この質問の記録を受け取る準備をする"""
         ...
 
-    def complete(self, *, thread_id: ThreadId, sequence_id: SequenceId) -> None:
+    def complete(
+        self,
+        *,
+        thread_id: ThreadId,
+        sequence_id: SequenceId,
+        page_sort: PageSortTrace | None = None,
+    ) -> None:
         """受け取った記録に、保存した会話の ID を足して書き出す"""
         ...
 
@@ -114,6 +140,7 @@ class ChatUseCase:
         engine: ChatEngine,
         scope_resolver: ScopeResolver,
         trace_recorder: TraceRecorder | None = None,
+        page_sorter: PageQuestionSorter | None = None,
     ):
         """
         Args:
@@ -123,6 +150,7 @@ class ChatUseCase:
         self._engine = engine
         self._scope_resolver = scope_resolver
         self._trace_recorder = trace_recorder
+        self._page_sorter = page_sorter
 
     async def resolve_scope(self, scope: Scope | None) -> ResolvedScope | None:
         """スコープ slug を人間が読める名前に解決する"""
@@ -153,11 +181,29 @@ class ChatUseCase:
                 不在・別スレッドの場合。HTTP 404はpresentationの事前検証が返し、
                 ここは非HTTP呼び出し元への防御となる。
         """
+        thread = None
+        history: tuple[Message, ...] = ()
+        if input_data.thread_id is not None:
+            thread = await self._repository.get_thread_by_external_id(
+                input_data.thread_id, user_sub=input_data.user_sub
+            )
+            if thread is None:
+                raise ThreadNotFoundError(input_data.thread_id)
+            history = await self._build_history(thread, input_data)
+
         focus_view = input_data.focus_view
+        page_sort = None
+        attached_page = None
+        if isinstance(focus_view, OpenPage):
+            view = focus_view.view
+            focus_view = None
+            if self._page_sorter is not None:
+                page_sort = await _sort_page(self._page_sorter, view, input_data.message, history)
+                if page_sort.result.outcome == "page":
+                    focus_view = view
+                    attached_page = view.page
         focus = focus_of(focus_view) if focus_view else None
-        # 1. スレッド取得または新規作成
-        thread: Thread
-        if input_data.thread_id is None:
+        if thread is None:
             subject = (
                 " ".join(focus.text.split())
                 if isinstance(focus, MaterialPassage)
@@ -170,15 +216,6 @@ class ChatUseCase:
                 title=title,
                 scope=scope,
             )
-            history: tuple[Message, ...] = ()
-        else:
-            found = await self._repository.get_thread_by_external_id(
-                input_data.thread_id, user_sub=input_data.user_sub
-            )
-            if found is None:
-                raise ThreadNotFoundError(input_data.thread_id)
-            thread = found
-            history = await self._build_history(thread, input_data)
 
         # 2. 質問を保存（SQLite は gen_random_uuid 非対応のため ID は事前採番）
         user_message = Message(
@@ -234,7 +271,9 @@ class ChatUseCase:
                 )
             raise
         if self._trace_recorder is not None:
-            self._trace_recorder.complete(thread_id=thread.id, sequence_id=sequence.id)
+            self._trace_recorder.complete(
+                thread_id=thread.id, sequence_id=sequence.id, page_sort=page_sort
+            )
         try:
             if sequence.sibling_ids is None:
                 raise ValueError("Saved sequence is missing sibling metadata")
@@ -246,6 +285,7 @@ class ChatUseCase:
                 citations=reducer.citations,
                 parent_sequence_id=sequence.parent_sequence_id,
                 sibling_sequence_ids=sequence.sibling_ids,
+                focus=attached_page,
             )
         except Exception as exc:
             raise PersistenceResultUnconfirmedError(
@@ -299,3 +339,17 @@ class ChatUseCase:
         for sequence in sequences:
             messages.extend(sequence.messages)
         return tuple(sorted(messages, key=lambda m: m.sent_at))
+
+
+async def _sort_page(
+    sorter: PageQuestionSorter, view: PageView, message: str, history: tuple[Message, ...]
+) -> PageSortTrace:
+    started = time.monotonic()
+    try:
+        async with asyncio.timeout(_SORT_TIMEOUT_S):
+            result = await sorter.sort(view, message, history)
+    except Exception as exc:
+        # 失敗しても回答は続ける。例外の本文にはページの文字が入りうるので、種類だけを残す
+        logger.warning("表示中のページの話かを見分けられませんでした: %s", type(exc).__name__)
+        result = PageSortResult("failed")
+    return PageSortTrace(view.page, result, time.monotonic() - started)

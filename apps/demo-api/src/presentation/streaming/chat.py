@@ -5,7 +5,7 @@ matsuolab/quri の presentation/streaming/chat.py から認可チェック・cou
 
 from collections.abc import AsyncIterator
 from typing import assert_never
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, status
 from py_models import (
@@ -29,6 +29,7 @@ from quri_chat_core.domain.value_objects.context_reference import (
     MaterialReference,
     ProbingResultReference,
 )
+from quri_chat_core.domain.value_objects.focus_view import PageView
 from quri_chat_core.domain.value_objects.message_focus import (
     MaterialPage,
     MaterialPassage,
@@ -49,7 +50,7 @@ from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_presentation_adapters.sse_chat_serializer import serialize_chat_stream
 from starlette.responses import StreamingResponse
 
-from src.application.chat import ChatInput
+from src.application.chat import ChatInput, OpenPage
 from src.application.focus_reader import FocusNotFoundError
 from src.presentation.rest.dependencies import (
     SINGLE_USER,
@@ -85,6 +86,22 @@ def _contract_parent_to_domain(
     if isinstance(parent, ContractRootParent):
         return RootParent()
     return SequenceParent(sequence_id=SequenceId(value=parent.sequence_id))
+
+
+def _open_page(request: ChatRequest) -> MaterialPage | None:
+    """画面で開いているページ。手がかりなので、1 つに決まらなければ質問を断らずに無視する"""
+    if not request.location:
+        return None
+    materials = [s for s in request.location.segments if s.type == "material"]
+    if len(materials) != 1:
+        return None
+    segment = materials[0]
+    if not segment.id or segment.page_number is None:
+        return None
+    try:
+        return MaterialPage(UUID(segment.id), segment.page_number)
+    except ValueError:
+        return None
 
 
 @router.post("/v1/chat")
@@ -177,6 +194,15 @@ async def stream_chat(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Page not found."
             ) from exc
+
+    elif focus_reader is not None and (page := _open_page(request)):
+        try:
+            view = await focus_reader.read(page)
+        except FocusNotFoundError:
+            pass
+        else:
+            if isinstance(view, PageView):
+                focus_view = OpenPage(view)
 
     input_data = ChatInput(
         user_sub=SINGLE_USER,

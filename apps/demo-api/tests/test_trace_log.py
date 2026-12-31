@@ -388,3 +388,50 @@ def test_ページ全体の質問は種類とページ番号を残す():
     assert data["focus_type"] == "material_page"
     assert data["page"]["page_number"] == 3
     assert "教材 p.3" in format_trace_text(record)
+
+
+async def test_保存前の判定を回答と同じ行と端末に残す(tmp_path: Path) -> None:
+    from unittest.mock import AsyncMock
+
+    from quri_chat_core.application.page_question_sorter import PageSortResult
+    from quri_chat_core.domain.value_objects.focus_view import PageView
+    from quri_chat_core.domain.value_objects.message_focus import MaterialPage
+
+    from src.application.chat import OpenPage
+
+    out = io.StringIO()
+    log = _trace_log(tmp_path, out)
+    page = MaterialPage(uuid4(), 42)
+    sorter = AsyncMock()
+    sorter.sort.return_value = PageSortResult("other", 123, 2)
+    use_case = ChatUseCase(
+        SqliteThreadRepository(init_chat_db(tmp_path / "chat.sqlite")),
+        cast(ChatEngine, _TracingEngine(log)),
+        scope_resolver=cast(ScopeResolver, object()),
+        trace_recorder=log,
+        page_sorter=sorter,
+    )
+    question = ChatInput(
+        user_sub=UserId(value="local-user"),
+        thread_id=None,
+        message="今日の天気は？",
+        focus_view=OpenPage(PageView(page, "教材", (PageText(42, "載せない本文"),))),
+    )
+    events = [
+        e async for e in use_case.execute(question, assistant_message_id=MessageId(value=uuid4()))
+    ]
+    line = (tmp_path / "data" / "traces.jsonl").read_text()
+    record = json.loads(line)
+    assert record["sequence_id"] == str(events[-1].sequence_id.value)
+    sort = record["page_sort"]
+    assert sort.pop("elapsed_s") >= 0
+    assert sort == {
+        "material_id": str(page.material_id),
+        "page_number": 42,
+        "outcome": "other",
+        "input_tokens": 123,
+        "output_tokens": 2,
+    }
+    assert "p.42 other" in out.getvalue()
+    assert "入力 123 / 出力 2" in out.getvalue()
+    assert "載せない本文" not in line + out.getvalue()

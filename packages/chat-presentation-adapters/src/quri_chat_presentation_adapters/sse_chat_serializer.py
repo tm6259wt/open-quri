@@ -58,6 +58,7 @@ from quri_chat_presentation_adapters.sse_models import (
     DataThreadPayload,
     DocumentType,
     FinishReason,
+    MaterialPage,
     SourceType,
     StreamErrorCode,
 )
@@ -185,6 +186,7 @@ async def serialize_chat_stream(
                     parent_sequence_id=parent_sequence_id,
                     sibling_sequence_ids=sibling_sequence_ids,
                     stop_reason=stop_reason,
+                    focus=focus,
                 ):
                     persistence_completed = True
                     if not text_started:
@@ -217,11 +219,21 @@ async def serialize_chat_stream(
                             # null を出すと、クライアントが「固定先不明」と解釈して引用を開けなくなる
                             exclude_unset=True,
                         )
+                    page = (
+                        MaterialPage(
+                            type="material_page",
+                            material_id=focus.material_id,
+                            page_number=focus.page_number,
+                        )
+                        if focus
+                        else None
+                    )
                     yield _sse_event(
                         ChatStreamDataSequence(
                             type="data-sequence",
                             data=DataSequencePayload(
                                 sequenceId=sequence_id.value,
+                                **({"focus": page} if page else {}),
                                 parentSequenceId=(
                                     parent_sequence_id.value
                                     if parent_sequence_id is not None
@@ -232,7 +244,8 @@ async def serialize_chat_stream(
                                 siblingCount=len(sibling_sequence_ids),
                                 siblingIds=[sibling.value for sibling in sibling_sequence_ids],
                             ),
-                        )
+                        ),
+                        exclude_unset=True,
                     )
                     yield _sse_event(ChatStreamFinishStep(type="finish-step"))
                     if stop_reason is StreamStopReason.weekly_usage_limit_exceeded:

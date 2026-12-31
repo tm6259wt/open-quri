@@ -109,3 +109,7 @@ LocationSegment:
     id:
       type: string
       description: ID（material, probing_result で使用）
+    page_number:
+      type: integer
+      minimum: 1
+      description: 画面で開いている PDF のページ番号（material で使用）

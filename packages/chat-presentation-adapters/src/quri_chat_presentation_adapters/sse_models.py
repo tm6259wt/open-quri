@@ -215,10 +215,26 @@ class ChatStreamSourceDocument(BaseModel):
     ] = None
 
 
+class MaterialPage(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["material_page"]
+    material_id: UUID
+    page_number: Annotated[int, Field(ge=1)]
+
+
 class DataSequencePayload(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
+    focus: Annotated[
+        MaterialPage | None,
+        Field(
+            description="表示中のページをサーバーが質問に付けたときだけ返す。",
+            title="MaterialPage",
+        ),
+    ] = None
     sequenceId: Annotated[
         UUID,
         Field(

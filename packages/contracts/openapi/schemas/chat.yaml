@@ -680,7 +680,7 @@ ChatRequest:
     location:
       $ref: context.yaml#/Location
       nullable: true
-      description: ユーザーの現在地（AI のコンテキスト補助用）
+      description: 質問の送信時に見ていた場所。focus がないとき、表示中のページについての質問かを判断するために使う。location 自体は保存しない。
 UpdateThreadRequest:
   type: object
   additionalProperties: false

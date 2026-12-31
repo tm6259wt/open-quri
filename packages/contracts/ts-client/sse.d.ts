@@ -261,6 +261,7 @@ export interface ChatStreamDataSequence {
   data: DataSequencePayload;
 }
 export interface DataSequencePayload {
+  focus?: MaterialPage;
   /**
    * 作成された sequence の ID（external_id）。ChatMessage.sequence_id と同じ値。
    */
@@ -281,6 +282,14 @@ export interface DataSequencePayload {
    * 同じ親を持つ兄弟 sequence の ID 一覧（経路外の兄弟も含む・created_at, id 昇順）。要素数は siblingCount に一致し、siblingIds[siblingIndex] は sequenceId に一致する。
    */
   siblingIds: string[];
+}
+/**
+ * 表示中のページをサーバーが質問に付けたときだけ返す。
+ */
+export interface MaterialPage {
+  type: "material_page";
+  material_id: string;
+  page_number: number;
 }
 /**
  * ステップ完了。1つのLLM API呼び出し単位の完了を示す。
