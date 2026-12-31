@@ -155,3 +155,44 @@ export function FocusChip({
     </div>
   )
 }
+
+export function SelectionActions({
+  region,
+  back,
+}: {
+  region?: { onAsk: () => void; onRemove: () => void }
+  back?: { page: number; onReturn: () => void }
+}) {
+  const t = useTranslation()
+  if (!region && !back) return null
+  return (
+    <div className="absolute inset-x-0 bottom-4 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2 px-2">
+      {region && (
+        <div className="flex max-w-full items-center gap-1 rounded-full border bg-popover p-1 text-popover-foreground shadow-md">
+          <Button
+            variant="accent"
+            className="shrink whitespace-normal tap-target-y"
+            onClick={region.onAsk}
+          >
+            <MessageCircleQuestion />
+            {t('material_region_ask_selected')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="tap-target"
+            aria-label={t('material_region_remove')}
+            onClick={region.onRemove}
+          >
+            <X />
+          </Button>
+        </div>
+      )}
+      {back && (
+        <Button className="tap-target-y" onClick={back.onReturn}>
+          {t('material_passage_return', { page: t('material_note_page', { page: back.page }) })}
+        </Button>
+      )}
+    </div>
+  )
+}

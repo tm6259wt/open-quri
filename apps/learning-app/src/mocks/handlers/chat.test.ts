@@ -131,7 +131,7 @@ describe('Chat API Handler', () => {
     })
     const answer = (await getThread(threadId)).messages[1]
     if (page === 2) expect(answer.content).toContain('5 時間前')
-    else expect(answer.content).toContain('囲んだ所')
+    else expect(answer.content).toContain('選んだ所')
   })
   it.each([
     [1, 204],

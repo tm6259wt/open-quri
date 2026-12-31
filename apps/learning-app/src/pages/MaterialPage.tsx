@@ -1,16 +1,16 @@
-import { Suspense, useState } from 'react'
+import { Suspense, useState, useEffect, useEffectEvent } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { useParams } from 'react-router-dom'
 import ErrorCard from '@/components/ErrorCard'
 import ErrorFallback from '@/components/ErrorFallback'
 import {
   CircleButton,
+  SelectionActions,
   PassageAskButton,
   FocusChip,
   PageInViewChip,
 } from '@/components/material/material-focus'
 import { MaterialScreen } from '@/components/screen/material/material-screen'
-import { Button } from '@/components/ui/button'
 import { AnnotationsPanel, useMaterialNotes } from '@/features/annotations'
 import { useTranslation } from '@/i18n/messages'
 import { trackEvent } from '@/lib/analytics'
@@ -48,6 +48,18 @@ function MaterialWorkspace({
   const returnTo = viewer.currentPage && viewer.currentPage !== marked?.pageNumber ? marked : null
   const { chatOpen, toggleChat } = useLayoutStore()
   const isDesktop = useIsDesktop()
+  const pendingRegion = !drawing && focus?.type === 'material_region' && !selection.asked
+  const clear = useEffectEvent(selection.clear)
+  useEffect(() => {
+    if (!pendingRegion || (!isDesktop && chatOpen)) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      event.preventDefault()
+      clear()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [pendingRegion, isDesktop, chatOpen])
   const [notesOpened, setNotesOpened] = useState(false)
   const { annotationViewer, getCurrentPage, goToPage } = viewer
   const goToFocusPage: typeof goToPage = (page, target) => {
@@ -164,6 +176,7 @@ function MaterialWorkspace({
                 ? {}
                 : {
                     mark: drawing ? undefined : marked,
+                    onPickObject: drawing ? undefined : selection.selectRegion,
                     drawing: drawing && {
                       ...drawing,
                       onDraw: (region, takePicture) => {
@@ -199,17 +212,22 @@ function MaterialWorkspace({
                 {t('material_region_hint')}
               </div>
             )}
-            {!drawing && returnTo && (
-              <div className="absolute inset-x-0 bottom-4 z-10 mx-auto w-fit rounded-full shadow-md">
-                <Button
-                  className="tap-target-y"
-                  onClick={() => goToFocusPage(returnTo.pageNumber, returnTo)}
-                >
-                  {t('material_passage_return', {
-                    page: t('material_note_page', { page: returnTo.pageNumber }),
-                  })}
-                </Button>
-              </div>
+            {!drawing && (
+              <SelectionActions
+                region={
+                  pendingRegion && !chatOpen
+                    ? { onAsk: handleToggleSidePanel, onRemove: selection.clear }
+                    : undefined
+                }
+                back={
+                  returnTo
+                    ? {
+                        page: returnTo.pageNumber,
+                        onReturn: () => goToFocusPage(returnTo.pageNumber, returnTo),
+                      }
+                    : undefined
+                }
+              />
             )}
           </div>
         </MaterialScreen>

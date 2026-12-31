@@ -64,7 +64,10 @@ function joinHeaderActions(...groups: ReactNode[]) {
 export type MaterialViewerContent = {
   /** 選択後の操作と、質問の対象の印を PDF に渡す。 */
   content: (
-    selection: Pick<MaterialFullViewerProps, 'mark' | 'renderPassageAction' | 'drawing'>
+    selection: Pick<
+      MaterialFullViewerProps,
+      'mark' | 'renderPassageAction' | 'drawing' | 'onPickObject'
+    >
   ) => ReactNode
   /** 選んだ所を質問できる PDF のページ数。対象外なら null。 */
   focusPages: number | null

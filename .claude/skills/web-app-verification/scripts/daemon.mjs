@@ -18,7 +18,7 @@ import {
   tracesLog,
 } from './paths.mjs'
 import { identify, stopGroup } from './processes.mjs'
-import { circle } from './circle.mjs'
+import { circle, press } from './circle.mjs'
 
 const requireFromLearningApp = createRequire(
   path.join(repositoryDir, 'apps/learning-app/package.json')
@@ -357,7 +357,8 @@ const commands = {
     await page.locator(selector).fill(value)
     return ''
   },
-  press: async ({ page }, [key]) => {
+  press: async ({ page }, [key, number]) => {
+    if (number !== undefined) return press(page, key, number)
     await page.keyboard.press(key)
     return ''
   },

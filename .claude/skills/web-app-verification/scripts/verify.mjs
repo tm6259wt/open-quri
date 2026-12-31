@@ -31,7 +31,7 @@ const ARGUMENT_COUNTS = new Map([
   ['screenshot', [0, 1]],
   ['click', [1, 1]],
   ['fill', [2, 2]],
-  ['press', [1, 1]],
+  ['press', [1, 2]],
   ['wait', [1, 1]],
   ['eval', [1, 1]],
 ])
@@ -41,6 +41,7 @@ const USAGE = `使い方: verify.mjs <コマンド>
   status                       使える状態かを確かめる（使えなければ 0 以外で終わる）
   open-material [教材の名前]    ホームから順に押して、教材のページを開く（省くと 1 つ目の教材）
   select-text <文字列> [ページ]   PDF の文字をマウスでなぞる
+  press '<x>,<y>' <page>       PDF の図を押す（左上からの位置をページに対する割合で指定）
   circle '<left,top,width,height>' <page>  PDF を囲む（左上からの位置と大きさをページに対する割合で指定）
   ask <質問> [証拠の名前]        いまの画面のチャットで質問し、返事が終わるまで待って、証拠を残す
   keep <証拠の名前>             いまの画面を証拠に残す

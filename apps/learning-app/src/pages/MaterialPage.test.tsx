@@ -82,6 +82,7 @@ vi.mock('@quri/material-viewer', async () => {
     renderPassageAction,
     mark,
     drawing,
+    onPickObject,
     ref,
   }: MaterialFullViewerProps) => {
     const [mountInitialPage] = React.useState(initialPage)
@@ -109,6 +110,18 @@ vi.mock('@quri/material-viewer', async () => {
         'data-initial-page': String(mountInitialPage),
         'data-marked': JSON.stringify(mark ?? null),
       },
+      onPickObject &&
+        React.createElement(
+          'button',
+          {
+            onClick: () =>
+              onPickObject(
+                { pageNumber: 2, box: { left: 0.1, top: 0.2, width: 0.3, height: 0.4 } },
+                (done) => done('data:image/png,figure')
+              ),
+          },
+          '図を押す'
+        ),
       drawing &&
         React.createElement(
           'button',
@@ -1046,8 +1059,8 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     useQuestionSettingStore.setState({ enabled: true })
   })
 
-  function renderWithQuestions(materialId?: string) {
-    stubMatchMedia(true)
+  function renderWithQuestions(materialId?: string, desktop = true) {
+    stubMatchMedia(desktop)
     mockApiGet.mockImplementation(async (url: string) =>
       mockResponse(
         url === '/v1/materials/{material_id}'
@@ -1164,7 +1177,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(screen.queryByRole('presentation')).toBeNull()
   })
 
-  it('囲んだ所の絵が遅れて届いても、あとから選んだページ全体のまま変わらない', async () => {
+  it('選んだ所の絵が遅れて届いても、あとから選んだページ全体のまま変わらない', async () => {
     const late: ((picture: string) => void)[] = []
     viewerHandle.cutOut = (done) => late.push(done)
     viewerHandle.pagePicture = (page, done) => done(`data:image/png,page${page}`)
@@ -1172,8 +1185,8 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     fireEvent.click(await screen.findByText('observe-page-2'))
     fireEvent.click(screen.getByRole('button', { name: '囲んで聞く' }))
     fireEvent.click(screen.getByText('囲む'))
-    expect(screen.getByRole('button', { name: '囲んだ所を外す' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '囲んだ所を外す' }))
+    expect(screen.getByRole('button', { name: '選んだ所を外す' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '選んだ所を外す' }))
     fireEvent.click(screen.getByRole('button', { name: 'ページ全体を選ぶ' }))
     act(() => late[0]('data:image/png,late'))
     expect(screen.getByText('ページ全体')).toBeVisible()
@@ -1269,15 +1282,70 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     }
   })
 
-  it('囲んだ所と選んだ文はあとから選んだ方だけが残る', async () => {
+  it('同じ図を押し直すたびに、同じ枠について空のまま一度ずつ聞ける', async () => {
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('observe-page-2'))
+    const send = screen.getByRole('button', { name: '送信' })
+    for (let i = 1; i <= 2; i++) {
+      fireEvent.click(screen.getByText('図を押す'))
+      expect(screen.getByRole('textbox')).toHaveFocus()
+      expect(screen.getByTestId('pdf-viewer')).toHaveAttribute(
+        'data-marked',
+        JSON.stringify({ kind: 'region', pageNumber: 2, box: region.box })
+      )
+      expect(screen.getByRole('img', { name: '選んだ所' })).toHaveAttribute(
+        'src',
+        'data:image/png,figure'
+      )
+      fireEvent.click(send)
+      fireEvent.click(send)
+      expect(chatStream.sent).toHaveBeenCalledTimes(i)
+      expect(chatStream.sent).toHaveBeenLastCalledWith(
+        '選んだ所の意味が分からないです。',
+        expect.objectContaining({ focus: region })
+      )
+    }
+  })
+
+  it('図を押した直後の Esc は教材を閉じずに枠を外す', async () => {
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('図を押す'))
+    expect(fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })).toBe(false)
+    expect(screen.getByTestId('pdf-viewer')).toHaveAttribute('data-marked', 'null')
+    expect(screen.queryByRole('img', { name: '選んだ所' })).toBeNull()
+  })
+
+  it.each([false, true])(
+    'チャットを閉じたまま図を選び、スクロール後も聞くか外すかを選べる（PC 幅 %s）',
+    async (desktop) => {
+      useLayoutStore.setState({ chatOpen: false })
+      renderWithQuestions(undefined, desktop)
+      const figure = await screen.findByText('図を押す')
+      fireEvent.click(figure)
+      expect(screen.getByRole('button', { name: '選んだ所を聞く' })).toBeVisible()
+      expect(screen.queryByRole('textbox')).toBeNull()
+      fireEvent.click(screen.getByText('observe-page-3'))
+      expect(screen.getByText('p.2 に戻る')).toBeVisible()
+      expect(screen.getByRole('button', { name: '選んだ所を聞く' })).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: '選んだ所を外す' }))
+      expect(screen.getByTestId('pdf-viewer')).toHaveAttribute('data-marked', 'null')
+      expect(screen.queryByRole('textbox')).toBeNull()
+      fireEvent.click(figure)
+      fireEvent.click(screen.getByRole('button', { name: '選んだ所を聞く' }))
+      expect(await screen.findByRole('img', { name: '選んだ所' })).toBeVisible()
+      expect(screen.getByRole('button', { name: '送信' })).toBeEnabled()
+    }
+  )
+
+  it('選んだ所と選んだ文はあとから選んだ方だけが残る', async () => {
     renderWithQuestions()
     fireEvent.click(await screen.findByText('この文を聞く'))
     fireEvent.click(screen.getByRole('button', { name: '囲んで聞く' }))
     fireEvent.click(screen.getByText('囲む'))
     expect(screen.queryByText('選択した文')).toBeNull()
-    expect(screen.getByRole('button', { name: '囲んだ所を外す' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '選んだ所を外す' })).toBeVisible()
     fireEvent.click(screen.getByText('この文を聞く'))
-    expect(screen.queryByRole('button', { name: '囲んだ所を外す' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '選んだ所を外す' })).toBeNull()
     expect(screen.getByText('選択した文')).toBeVisible()
   })
 
@@ -1301,7 +1369,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
       true
     )
     fireEvent.click(screen.getByText('load'))
-    expect(screen.queryByRole('img', { name: '囲んだ所' })).toBeNull()
+    expect(screen.queryByRole('img', { name: '選んだ所' })).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: 'p.2' }))
     expect(viewerHandle.calls.at(-1)).toBe(2)
     expect(screen.getByTestId('pdf-viewer')).toHaveAttribute(
@@ -1310,7 +1378,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     )
   })
 
-  it('履歴の囲んだ所には画像がなく、押すとそのページに枠を付ける', async () => {
+  it('履歴の選んだ所には画像がなく、押すとそのページに枠を付ける', async () => {
     useChatStore.setState({ threads: new Map() })
     await openStoredThread(
       {
@@ -1330,8 +1398,8 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
       true
     )
     fireEvent.click(screen.getByText('load'))
-    expect(screen.queryByRole('img', { name: '囲んだ所' })).toBeNull()
-    fireEvent.click(await screen.findByRole('button', { name: /p\.2.*囲んだ所/ }))
+    expect(screen.queryByRole('img', { name: '選んだ所' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /p\.2.*選んだ所/ }))
     expect(viewerHandle.calls.at(-1)).toBe(2)
     expect(JSON.parse(screen.getByTestId('pdf-viewer').dataset.marked!)).toEqual({
       kind: 'region',
@@ -1352,7 +1420,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(
       screen.getByPlaceholderText('何が分からないかを書く（空のままでも送れます）')
     ).toHaveFocus()
-    expect(screen.getByRole('img', { name: '囲んだ所' })).toHaveAttribute(
+    expect(screen.getByRole('img', { name: '選んだ所' })).toHaveAttribute(
       'src',
       'data:image/png,cut'
     )
@@ -1360,7 +1428,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(chatStream.sent.mock.calls[0][1].location).toBeUndefined()
     expect(screen.queryByText('ページ全体を選ぶ')).toBeNull()
     expect(chatStream.sent).toHaveBeenCalledWith(
-      '囲んだ所の意味が分からないです。',
+      '選んだ所の意味が分からないです。',
       expect.objectContaining({ focus: region })
     )
     expect(mockTrackEvent).toHaveBeenCalledWith(
@@ -1374,10 +1442,10 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
         { id: '2', role: 'assistant', content: '答え', timestamp: 2 },
       ])
     )
-    expect(screen.getAllByRole('img', { name: '囲んだ所' })).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: '囲んだ所を外す' }))
-    expect(screen.getByRole('button', { name: /p\.2.*囲んだ所/ })).toBeVisible()
-    expect(screen.getAllByRole('img', { name: '囲んだ所' })).toHaveLength(1)
+    expect(screen.getAllByRole('img', { name: '選んだ所' })).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: '選んだ所を外す' }))
+    expect(screen.getByRole('button', { name: /p\.2.*選んだ所/ })).toBeVisible()
+    expect(screen.getAllByRole('img', { name: '選んだ所' })).toHaveLength(1)
   })
 
   it('キーボードで問いをオフにしても文を選んで聞けて、説明のあとに問いを頼まない', async () => {
@@ -1464,6 +1532,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
       await screen.findByTestId('pdf-viewer')
       expect(screen.queryByRole('button', { name: 'チャットの設定' })).toBeNull()
       expect(screen.queryByText('この文を聞く')).toBeNull()
+      expect(screen.queryByText('図を押す')).toBeNull()
       fireEvent.click(screen.getByText('observe-page-2'))
       expect(screen.queryByText('ページ全体を選ぶ')).toBeNull()
       expect(screen.queryByRole('button', { name: '囲んで聞く' })).toBeNull()

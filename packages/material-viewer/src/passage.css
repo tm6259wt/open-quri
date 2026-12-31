@@ -19,3 +19,13 @@
     0 0 0 1px var(--background, Canvas),
     inset 0 0 0 1px var(--background, Canvas);
 }
+
+.quri-object-hover {
+  outline: 1px solid var(--accent, Highlight);
+  box-shadow: 0 0 0 2px var(--background, Canvas);
+}
+
+[data-page-number]:has(> div > .quri-object-hover),
+[data-page-number]:has(> div > .quri-object-hover) .textLayer span {
+  cursor: pointer;
+}
