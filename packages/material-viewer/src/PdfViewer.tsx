@@ -15,7 +15,15 @@ import { ChevronLeft, ChevronRight, FileX } from 'lucide-react'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
 import { passageRange, type PagePassage } from './pageText'
-import { centerPoint, PageOverlay, type PageSelectionProps } from './PageOverlay'
+import {
+  centerPlace,
+  centerPoint,
+  PageOverlay,
+  placeAtCenter,
+  type MarkPlace,
+  type PagePlace,
+  type PageSelectionProps,
+} from './PageOverlay'
 import { cutOut, RegionDrawing, type PageRegion } from './RegionDrawing'
 import { ObjectPicking } from './ObjectPicking'
 import { stableCacheKey } from './stableCacheKey'
@@ -85,6 +93,38 @@ function pageAtCenter(root: HTMLElement, pages: Map<number, HTMLDivElement>) {
     else first = page + 1
   }
   return first
+}
+
+/** 丸めの分の違いでは、ページを並べ直さない */
+const sameLength = (a: number | undefined, b: number | undefined) =>
+  a != null && b != null && Math.abs(a - b) < 2
+
+/** 読む人が最後に見ていた所と、そのときのスクロールの位置と枠の高さ */
+type ViewedPlace = PagePlace & {
+  atTop: boolean
+  scrollTop: number
+  scrollLeft: number
+  clientHeight: number
+}
+
+function viewedPlace(root: HTMLElement, place: PagePlace, atTop = false): ViewedPlace {
+  const { scrollTop, scrollLeft, clientHeight } = root
+  return { ...place, atTop, scrollTop, scrollLeft, clientHeight }
+}
+
+/** 読む人が動かしていなければ true。中身が縮むと、ブラウザがスクロールの位置を端まで詰める */
+function atRest(root: HTMLElement, { scrollTop, scrollLeft }: ViewedPlace) {
+  const still = (now: number, before: number, end: number) =>
+    now === before || (Math.abs(before) > end && Math.abs(now) > end - 1)
+  return (
+    still(root.scrollTop, scrollTop, root.scrollHeight - root.clientHeight) &&
+    still(root.scrollLeft, scrollLeft, root.scrollWidth - root.clientWidth)
+  )
+}
+
+function placeInView(root: HTMLElement, pages: Map<number, HTMLDivElement>) {
+  const page = pages.get(pageAtCenter(root, pages))!
+  return viewedPlace(root, placeAtCenter(root, page), root.scrollTop <= 0)
 }
 
 /** スクロールバーへの押下だけは通す */
@@ -242,23 +282,57 @@ export function PdfViewer(props: PdfViewerProps) {
   const previewRef = useRef<HTMLDivElement>(null)
   const ioRef = useRef<IntersectionObserver | null>(null)
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map())
-  const pageWidth = containerSize ? Math.floor(containerSize.width * zoom) : undefined
+  const frameWidth = containerSize?.width
+  const pageWidth = frameWidth != null ? Math.floor(frameWidth * zoom) : undefined
+  // ブラウザが最後に知らせた枠の幅。ページを並べた幅（frameWidth）に届くまで、少し遅れる
+  const frameRef = useRef<{ width: number; clientWidth: number } | null>(null)
   // 重複通知を避け、IO の可視ページが空の間はこのページの周囲を描く。
   const lastReportedPage = useRef<number | null>(null)
-  // 端に近いページは真ん中に置けない。移動した先は、次に動かすまで、そのページを見ていることにする
-  const arrivalRef = useRef<{ page: number; scrollTop: number; pageWidth?: number } | null>(null)
+  const markPlaceRef = useRef<MarkPlace | null>(null)
+  // 端に近い所は真ん中に置けない。移動した先や、大きさを変える前に見ていた所を、次に動かすまで見ていることにする
+  const viewedRef = useRef<ViewedPlace | null>(null)
   const reportPage = useCallback(() => {
     const root = ioRootRef.current
     if (!root?.clientHeight || !pageWidth || !pageDims || pendingRestorePageRef.current != null)
       return
-    const arrival = arrivalRef.current
-    const stayed = arrival?.scrollTop === root.scrollTop && arrival.pageWidth === pageWidth
-    if (!stayed) arrivalRef.current = null
-    const page = stayed ? arrival.page : pageAtCenter(root, pageRefs.current)
+    // 枠の幅が変わってからページが並び直すまでは、見ている所がずれて見える。並び直すと、また呼ばれる
+    const frame = frameRef.current
+    if (frame && (frame.clientWidth !== root.clientWidth || !sameLength(frame.width, frameWidth)))
+      return
+    const viewed = viewedRef.current
+    const place = viewed && atRest(root, viewed) ? viewed : placeInView(root, pageRefs.current)
+    const { scrollTop, scrollLeft } = root
+    viewedRef.current = { ...place, scrollTop, scrollLeft }
+    const page = Number(place.page.dataset.pageNumber)
     if (page === lastReportedPage.current) return
     lastReportedPage.current = page
     onPageChange(page)
-  }, [onPageChange, pageDims, pageWidth])
+  }, [onPageChange, pageDims, pageWidth, frameWidth])
+
+  const shownWidthRef = useRef(pageWidth)
+  // 幅が変わると同じスクロール位置に別の所が来るので、見えていた印か、真ん中に見えていた所を真ん中に戻す
+  useLayoutEffect(() => {
+    const root = ioRootRef.current
+    const resized = shownWidthRef.current !== pageWidth
+    shownWidthRef.current = pageWidth
+    if (!root || !pageWidth) return
+    const viewed = viewedRef.current
+    if (!resized) {
+      // 高さが変わると真ん中が動くので、見ている所を覚え直す
+      if (viewed?.clientHeight !== root.clientHeight) viewedRef.current = null
+      return
+    }
+    const mark = markPlaceRef.current?.visible ? markPlaceRef.current : null
+    const place = mark ?? viewed
+    if (!place) return
+    // 先頭を見ていた人には、はじめの行を見せたままにする
+    const atTop = !mark && !!viewed?.atTop
+    centerPlace(root, place)
+    if (atTop) {
+      root.scrollTop = 0
+      viewedRef.current = { ...placeInView(root, pageRefs.current), x: place.x }
+    } else viewedRef.current = viewedPlace(root, place)
+  }, [pageWidth, containerSize])
 
   useLayoutEffect(reportPage, [reportPage, containerSize])
 
@@ -314,8 +388,9 @@ export function PdfViewer(props: PdfViewerProps) {
       if (entry) {
         const w = Math.floor(entry.contentRect.width)
         const h = Math.floor(entry.contentRect.height)
+        frameRef.current = { width: w, clientWidth: el.clientWidth }
         setContainerSize((prev) => {
-          if (prev && Math.abs(prev.width - w) < 2 && Math.abs(prev.height - h) < 2) {
+          if (prev && sameLength(prev.width, w) && sameLength(prev.height, h)) {
             return prev
           }
           return { width: w, height: h }
@@ -364,7 +439,7 @@ export function PdfViewer(props: PdfViewerProps) {
     }
     // smooth は途中ページの IO を余計に発火させるため使わない
     scrollToPage(root, wrapper)
-    arrivalRef.current = { page: clamped, scrollTop: root.scrollTop, pageWidth }
+    viewedRef.current = viewedPlace(root, placeAtCenter(root, wrapper))
   }, [numPages, pageDims, pageWidth, containerSize])
 
   useImperativeHandle(
@@ -402,7 +477,8 @@ export function PdfViewer(props: PdfViewerProps) {
             scrollToPage(root, wrapper)
           }
         }
-        arrivalRef.current = { page, scrollTop: root.scrollTop, pageWidth }
+        const atTop = page === 1 && root.scrollTop <= 0
+        viewedRef.current = viewedPlace(root, placeAtCenter(root, wrapper), atTop)
         // 端に近いページへの移動では、スクロールの位置が変わらず通知も来ないことがある
         reportPage()
         return true
@@ -448,6 +524,7 @@ export function PdfViewer(props: PdfViewerProps) {
     onLoadSuccess?.(count)
     if (mode === 'full') {
       lastReportedPage.current = null
+      viewedRef.current = null
       latestRatio.current.clear()
       setVisiblePages(new Set())
       // getViewport は画像デコードや canvas 描画を伴わないので全ページ分を一括で取る（issue #1227）
@@ -712,7 +789,7 @@ export function PdfViewer(props: PdfViewerProps) {
         {pageDims && !props.drawing && (props.renderPassageAction || props.mark) && (
           <PageOverlay
             root={ioRootRef}
-            pageWidth={pageWidth}
+            markPlaceRef={markPlaceRef}
             renderPassageAction={props.renderPassageAction}
             mark={props.mark}
           />
