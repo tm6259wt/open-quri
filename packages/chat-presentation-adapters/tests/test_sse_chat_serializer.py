@@ -7,6 +7,7 @@ ThreadConfirmed 欠落時の安全策をカバーする。
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -25,6 +26,7 @@ from quri_chat_core.application.chat_stream_event import (
     TextDeltaEvent,
     ThreadConfirmed,
 )
+from quri_chat_core.domain.value_objects.message_focus import MaterialPage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.source_document import SourceDocument
@@ -608,3 +610,19 @@ class TestFigureDrawing:
             {"type": "data-figure", "data": {"drawing": False}},
             {"type": "text-delta", "id": _TEXT_PART_ID, "delta": "後です。"},
         ]
+
+
+async def test_自動で付けたページを保存の知らせに載せる() -> None:
+    page = MaterialPage(uuid4(), 42)
+    events = _aiter(
+        [
+            ThreadConfirmed(thread_id=ThreadId(value=uuid4())),
+            replace(_completed(), focus=page),
+        ]
+    )
+    sequence = next(e for e in _parse(await _collect(events)) if e["type"] == "data-sequence")
+    assert sequence["data"]["focus"] == {
+        "type": "material_page",
+        "material_id": str(page.material_id),
+        "page_number": 42,
+    }

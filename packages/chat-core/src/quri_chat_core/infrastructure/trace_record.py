@@ -17,6 +17,7 @@ from uuid import UUID
 
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 
+from quri_chat_core.application.page_question_sorter import PageSortTrace
 from quri_chat_core.domain.retrieval import RetrievedBlock
 from quri_chat_core.domain.value_objects.focus_view import FocusView
 from quri_chat_core.infrastructure.agent_run_state import (
@@ -88,6 +89,7 @@ class TraceRecord:
     input_tokens: int
     output_tokens: int
     focus_view: FocusView | None = None
+    page_sort: PageSortTrace | None = None
 
     @property
     def system_prompt_sha256(self) -> str:

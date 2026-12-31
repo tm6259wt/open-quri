@@ -458,6 +458,10 @@ class LocationSegment(BaseModel):
     id: Annotated[
         str | None, Field(description="ID（material, probing_result で使用）")
     ] = None
+    page_number: Annotated[
+        int | None,
+        Field(description="画面で開いている PDF のページ番号（material で使用）", ge=1),
+    ] = None
 
 
 class Type5(StrEnum):
@@ -1251,7 +1255,9 @@ class ChatRequest(BaseModel):
     ] = None
     location: Annotated[
         Location | None,
-        Field(description="ユーザーの現在地（AI のコンテキスト補助用）"),
+        Field(
+            description="質問の送信時に見ていた場所。focus がないとき、表示中のページについての質問かを判断するために使う。location 自体は保存しない。"
+        ),
     ] = None
 
 

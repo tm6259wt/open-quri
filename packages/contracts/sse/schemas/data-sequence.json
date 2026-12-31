@@ -21,6 +21,18 @@
         "siblingIds"
       ],
       "properties": {
+        "focus": {
+          "title": "MaterialPage",
+          "description": "表示中のページをサーバーが質問に付けたときだけ返す。",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "material_id", "page_number"],
+          "properties": {
+            "type": { "const": "material_page" },
+            "material_id": { "type": "string", "format": "uuid" },
+            "page_number": { "type": "integer", "minimum": 1 }
+          }
+        },
         "sequenceId": {
           "type": "string",
           "format": "uuid",

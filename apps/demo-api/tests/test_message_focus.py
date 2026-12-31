@@ -665,3 +665,157 @@ async def test_ページの質問を開き直して同じページから問い�
         view = writer.write.call_args.kwargs["view"]
         assert view.picture.height == 2880
         assert [(p.page_number, p.text) for p in view.pages] == [(3, "Third")]
+
+
+def _location(material_id: str, page: int = 3) -> dict:
+    return {"segments": [{"type": "material", "id": material_id, "page_number": page}]}
+
+
+def _sequence(response: Response) -> dict:
+    return next(e["data"] for e in parse_sse_events(response.text) if e["type"] == "data-sequence")
+
+
+async def test_見ているページの話なら保存と通知と回答が同じページになる(
+    client: AsyncClient, ids: dict[str, str], fake_engine: FakeChatEngine
+) -> None:
+    from pydantic_ai.messages import ModelResponse, TextPart
+
+    material_id = ids["slides.pdf"]
+    page = {"type": "material_page", "material_id": material_id, "page_number": 3}
+    with patch(
+        "pydantic_ai.models.openai.OpenAIResponsesModel.request",
+        return_value=ModelResponse(parts=[TextPart("PAGE")]),
+    ):
+        response = await client.post(
+            "/v1/chat",
+            json={
+                "message": "このページは何の話ですか？",
+                "request_token": str(uuid4()),
+                "location": _location(material_id),
+            },
+        )
+    assert _sequence(response)["focus"] == page
+    detail = (await client.get(f"/v1/threads/{_thread_id(response)}")).json()
+    assert detail["messages"][0]["focus"] == page
+    assert detail["title"] == "p.3 このページは何の話ですか？"
+    assert fake_engine.focus_view.picture is not None
+    assert fake_engine.focus_view.pages[0].text.strip() == "Third"
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        [{"type": "material", "page_number": 3}],
+        [{"type": "material", "id": "不正", "page_number": 3}],
+        [{"type": "material", "id": "slides.pdf"}],
+        [{"type": "material", "id": "slides.pdf", "page_number": 3}] * 2,
+        [{"type": "material", "id": "slides.pdf", "page_number": 6}],
+        [{"type": "material", "id": "hidden.pdf", "page_number": 1}],
+        [{"type": "material", "id": "note.md", "page_number": 1}],
+        [{"type": "material", "id": str(uuid4()), "page_number": 1}],
+    ],
+)
+async def test_表示中のページを特定できなくても通常の回答を返す(client, ids, fake_engine, segments):
+    with patch("src.main.PydanticAIPageQuestionSorter.sort") as sort:
+        response = await client.post(
+            "/v1/chat",
+            json={
+                "message": "質問",
+                "request_token": str(uuid4()),
+                "location": {
+                    "segments": [
+                        s | {"id": ids.get(s["id"], s["id"])} if "id" in s else s for s in segments
+                    ]
+                },
+            },
+        )
+    assert response.status_code == 200
+    assert "focus" not in _sequence(response)
+    assert fake_engine.focus_view is None
+    sort.assert_not_called()
+
+
+@pytest.mark.parametrize("disabled", [True, False])
+async def test_機能が無効か選択済みなら見分けない(
+    disabled, disabled_app, agent_app, ids, fake_engine
+):
+    material_id = ids["slides.pdf"]
+    body = {"request_token": str(uuid4()), "message": "質問", "location": _location(material_id)}
+    if not disabled:
+        body["focus"] = {"type": "material_page", "material_id": material_id, "page_number": 4}
+    async with _open(disabled_app if disabled else agent_app) as client:
+        with patch("src.main.PydanticAIPageQuestionSorter.sort") as sort:
+            response = await client.post("/v1/chat", json=body)
+    sort.assert_not_called()
+    assert "focus" not in _sequence(response)
+    if disabled:
+        assert fake_engine.focus_view is None
+    else:
+        assert fake_engine.focus_view.page.page_number == 4
+
+
+@pytest.mark.parametrize("hang", [True, False])
+async def test_見分けが失敗しても選択なしで回答する(
+    client, ids, fake_engine, hang, monkeypatch, caplog
+):
+    monkeypatch.setattr("src.application.chat._SORT_TIMEOUT_S", 0.1)
+
+    async def fail(*_args):
+        if hang:
+            await asyncio.Event().wait()
+        raise RuntimeError("ページの本文")
+
+    with patch("src.main.PydanticAIPageQuestionSorter.sort", side_effect=fail) as sort:
+        response = await client.post(
+            "/v1/chat",
+            json={
+                "request_token": str(uuid4()),
+                "message": "質問",
+                "location": _location(ids["slides.pdf"]),
+            },
+        )
+    sort.assert_awaited_once()
+    assert ("TimeoutError" if hang else "RuntimeError") in caplog.text
+    assert "ページの本文" not in caplog.text
+    assert "focus" not in _sequence(response)
+    assert fake_engine.focus_view is None
+
+
+@pytest.mark.parametrize("outcome", ["page", "other"])
+async def test_続きと編集では親までの履歴で見分ける(client, ids, outcome):
+    from quri_chat_core.application.page_question_sorter import PageSortResult
+
+    async def ask(message, **kwargs):
+        return await client.post(
+            "/v1/chat",
+            json={
+                "request_token": str(uuid4()),
+                "message": message,
+                "location": _location(ids["slides.pdf"]),
+                **kwargs,
+            },
+        )
+
+    with patch(
+        "src.main.PydanticAIPageQuestionSorter.sort", return_value=PageSortResult(outcome)
+    ) as sort:
+        first = await ask("最初")
+        thread_id = _thread_id(first)
+        second = await ask("続き", thread_id=thread_id)
+        edit = await ask(
+            "編集",
+            thread_id=thread_id,
+            parent={"type": "sequence", "sequence_id": _sequence(first)["sequenceId"]},
+        )
+    assert [[m.content for m in call.args[-1]] for call in sort.await_args_list] == [
+        [],
+        ["最初", "テスト応答です。"],
+        ["最初", "テスト応答です。"],
+    ]
+    detail = (await client.get(f"/v1/threads/{thread_id}")).json()
+    for response in (first, second, edit):
+        assert ("focus" in _sequence(response)) == (outcome == "page")
+    assert [m.get("focus") for m in detail["messages"][::2]] == [
+        _sequence(first).get("focus"),
+        _sequence(edit).get("focus"),
+    ]

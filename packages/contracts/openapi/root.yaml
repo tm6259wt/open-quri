@@ -953,7 +953,7 @@ paths:
            `text-start` は最初の `text-delta` より前に1回だけ送信する。
         5. `text-end`: テキストブロック終了（id、`text-start` と同じID）
         6. `source-document`: 引用元ドキュメント（sourceType, title, excerpt等）— 0回以上送信
-        7. `data-sequence`: 保存された今回の往復の分岐メタデータ。正常な保存完了では必ず1回送信
+        7. `data-sequence`: 保存された今回の往復の分岐メタデータ。表示中のページをサーバーが質問に付けたときだけ data.focus にそのページを含める。正常な保存完了では必ず1回送信
         8. `finish-step`: ステップ完了
         9. `error`: エラー終了時のみ送信
         10. `finish`: メッセージ完了（reason）

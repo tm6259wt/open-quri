@@ -14,11 +14,12 @@ import json
 import logging
 import unicodedata
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TextIO, assert_never
 
+from quri_chat_core.application.page_question_sorter import PageSortTrace
 from quri_chat_core.domain.value_objects.focus_view import (
     FocusView,
     PagePicture,
@@ -124,7 +125,16 @@ def format_trace_json(
 ) -> dict[str, Any]:
     """記録を JSONL の 1 行ぶんにする。jq で 1 行ずつ読めるよう、入れ子は浅く保つ"""
     basis = record.answer_basis
+    sorting = {}
+    if sort := record.page_sort:
+        sorting["page_sort"] = {
+            "material_id": str(sort.page.material_id),
+            "page_number": sort.page.page_number,
+            "elapsed_s": round(sort.elapsed_s, 3),
+            **asdict(sort.result),
+        }
     return {
+        **sorting,
         "ts": _local_time(record.started_at),
         "thread_id": str(thread_id.value),
         "sequence_id": str(sequence_id.value),
@@ -201,6 +211,15 @@ def format_trace_text(record: TraceRecord) -> str:
     回答の本文とシステムプロンプトの全文は出さない（画面と JSONL で読める）。
     """
     lines = ["--- trace ---", _line("[question]", _one_line(record.question))]
+    if sort := record.page_sort:
+        lines.append(
+            _line(
+                "[page sort]",
+                f"{sort.page.material_id} p.{sort.page.page_number} {sort.result.outcome} "
+                f"{sort.elapsed_s:.3f}秒  入力 {sort.result.input_tokens:,} / "
+                f"出力 {sort.result.output_tokens:,} トークン",
+            )
+        )
     if view := record.focus_view:
         focus = focus_of(view)
         if isinstance(focus, MaterialRegion):
@@ -325,13 +344,23 @@ class TraceLog:
             return
         pending.append(record)
 
-    def complete(self, *, thread_id: ThreadId, sequence_id: SequenceId) -> None:
+    def complete(
+        self,
+        *,
+        thread_id: ThreadId,
+        sequence_id: SequenceId,
+        page_sort: PageSortTrace | None = None,
+    ) -> None:
         """預かった記録に会話の ID を足して書き出す"""
         records = self._pending.get() or []
         self._pending.set(None)
         for record in records:
             try:
-                self._write(record, thread_id=thread_id, sequence_id=sequence_id)
+                self._write(
+                    replace(record, page_sort=page_sort),
+                    thread_id=thread_id,
+                    sequence_id=sequence_id,
+                )
             except OSError:
                 # トレースを書けなくても、受講生への回答は止めない
                 logger.exception("トレースを書き出せませんでした: %s", self._trace_file)

@@ -14,6 +14,7 @@ from quri_chat_core.application.chat_engine import ChatEngine
 from quri_chat_core.application.focus_question_writer import FocusQuestionWriter
 from quri_chat_core.infrastructure.agent_factory import DEFAULT_USAGE_LIMITS
 from quri_chat_core.infrastructure.focus_question_writer import PydanticAIFocusQuestionWriter
+from quri_chat_core.infrastructure.page_question_sorter import PydanticAIPageQuestionSorter
 from quri_chat_core.retriever import build_retrieval_tool_factory
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -165,7 +166,13 @@ def create_app(
         )
 
     # アプリケーション層の構築
-    use_case = ChatUseCase(thread_repo, chat_engine, catalog_service, trace_recorder=trace_log)
+    use_case = ChatUseCase(
+        thread_repo,
+        chat_engine,
+        catalog_service,
+        trace_recorder=trace_log,
+        page_sorter=PydanticAIPageQuestionSorter(model) if settings.passage_help_enabled else None,
+    )
 
     # FastAPI アプリ生成
     app = FastAPI(title="Quri Agent API", version="0.1.0")

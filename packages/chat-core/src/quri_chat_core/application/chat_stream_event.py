@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from quri_chat_core.domain.value_objects.message_focus import MaterialPage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.source_document import SourceDocument
@@ -133,6 +134,7 @@ class StreamCompleted:
     sibling_sequence_ids: tuple[SequenceId, ...]
     parent_sequence_id: SequenceId | None = None
     stop_reason: StreamStopReason = StreamStopReason.completed
+    focus: MaterialPage | None = None
 
 
 class PersistenceResultUnconfirmedError(RuntimeError):
