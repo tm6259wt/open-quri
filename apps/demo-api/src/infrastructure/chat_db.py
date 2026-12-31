@@ -65,6 +65,12 @@ CREATE TABLE IF NOT EXISTS message_focus (
     text TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS message_page_focus (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    material_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS message_region_focus (
     message_id INTEGER PRIMARY KEY REFERENCES messages(id),
     material_id TEXT NOT NULL,

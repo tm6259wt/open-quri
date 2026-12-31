@@ -1,18 +1,25 @@
-"""公開された PDF から、選んだ文や囲んだ所のあるページとその前後を読む。"""
+"""公開された PDF から、質問の対象に応じて必要なページを読む。"""
 
 import asyncio
 import logging
 import sqlite3
 from pathlib import Path
+from typing import assert_never
 
 from quri_chat_core.domain.value_objects.focus_view import (
     FocusView,
     PagePicture,
     PageText,
+    PageView,
     PassageView,
     RegionView,
 )
-from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, MessageFocus
+from quri_chat_core.domain.value_objects.message_focus import (
+    MaterialPage,
+    MaterialPassage,
+    MaterialRegion,
+    MessageFocus,
+)
 
 from src.application.focus_reader import FocusNotFoundError
 from src.infrastructure.pdf_file import (
@@ -55,13 +62,17 @@ class PdfFocusReader:
         ).fetchone()
         if row is None or Path(row["file_name"]).suffix.lower() != ".pdf":
             raise FocusNotFoundError
-        first = max(1, focus.page_number - _PAGES_BEFORE)
+        if isinstance(focus, MaterialPage):
+            first = last = focus.page_number
+        else:
+            first = max(1, focus.page_number - _PAGES_BEFORE)
+            last = focus.page_number + _PAGES_AFTER
         try:
             # 置き場所の外を指すファイル名やリンクは開かない
             path = (self._materials_dir / row["file_name"]).resolve(strict=True)
             if not path.is_relative_to(self._materials_dir):
                 raise PdfReadError(f"教材の置き場所の外にあります: {path}")
-            texts = read_pdf_pages(path, first=first, last=focus.page_number + _PAGES_AFTER)
+            texts = read_pdf_pages(path, first=first, last=last)
         except (OSError, PdfReadError) as exc:
             # 索引にはあるのに開けないのは、置き場所の設定か PDF の問題なので、起動した人に知らせる
             logger.warning("教材の PDF を読めません: %s", row["file_name"], exc_info=True)
@@ -81,8 +92,12 @@ class PdfFocusReader:
                 )
                 raise FocusNotFoundError from exc
             return RegionView(focus, row["title"], pages, picture, enlargement)
-        passage_picture = _picture(path, focus.page_number, self._long_side)
-        return PassageView(focus, row["title"], pages, passage_picture)
+        picture = _picture(path, focus.page_number, self._long_side)
+        if isinstance(focus, MaterialPage):
+            return PageView(focus, row["title"], (pages[0],), picture)
+        if isinstance(focus, MaterialPassage):
+            return PassageView(focus, row["title"], pages, picture)
+        assert_never(focus)
 
 
 def _picture(path: Path, page_number: int, long_side: int) -> PagePicture | None:

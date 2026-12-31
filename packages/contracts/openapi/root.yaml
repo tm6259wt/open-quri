@@ -1328,7 +1328,7 @@ paths:
   /v1/messages/{message_id}/passage-question:
     post:
       operationId: createPassageQuestion
-      summary: 選んだ文の説明に、教材の例で考える問いを付ける
+      summary: 教材の文、囲んだ所、またはページ全体の説明に、教材の例で考える問いを付ける
       description: |
         demo-api のみ。クラウド版にはこの API はない。
         説明のメッセージ ID を指定する。同じ説明には保存済みの結果を返す。
@@ -1359,7 +1359,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: 選んだ文についての質問への回答ではない
+          description: 教材の文、囲んだ所、またはページ全体についての質問への回答ではない
           content:
             application/json:
               schema:
@@ -1810,6 +1810,8 @@ components:
       $ref: schemas/chat.yaml#/PageBox
     MaterialRegion:
       $ref: schemas/chat.yaml#/MaterialRegion
+    MaterialPage:
+      $ref: schemas/chat.yaml#/MaterialPage
     MessageFocus:
       $ref: schemas/chat.yaml#/MessageFocus
     ChatRequest:

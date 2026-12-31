@@ -1,18 +1,29 @@
-"""学習者が見ている所（選んだ文または囲んだ所、ページの文字、ページの画像）を、AI に渡すメッセージにする。
+"""学習者が見ている所（ページの文字、ページの画像）を、AI に渡すメッセージにする。
 
 説明するときと、説明のあとに問いを作るときで、同じ形を使う。
 """
 
+from typing import assert_never
+
 from pydantic_ai.messages import BinaryContent
 
 from quri_chat_core.domain.value_objects.focus_view import FocusView, RegionView, focus_of
-from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, MessageFocus
+from quri_chat_core.domain.value_objects.message_focus import (
+    MaterialPage,
+    MaterialPassage,
+    MaterialRegion,
+    MessageFocus,
+)
 
 
 def describe_focus(focus: MessageFocus) -> str:
     if isinstance(focus, MaterialRegion):
         return f"Page: {focus.page_number}\nThe student circled a part of this page."
-    return f"Page: {focus.page_number}\nPassage: 「{focus.text}」"
+    if isinstance(focus, MaterialPage):
+        return f"Page: {focus.page_number}\nThe student asks about this page."
+    if isinstance(focus, MaterialPassage):
+        return f"Page: {focus.page_number}\nPassage: 「{focus.text}」"
+    assert_never(focus)
 
 
 def focus_prompt(view: FocusView, message: str) -> str | list[str | BinaryContent]:

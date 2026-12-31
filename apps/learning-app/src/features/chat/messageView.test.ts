@@ -226,6 +226,14 @@ describe('isSameFocus', () => {
   const box = { left: 0.1, top: 0.6, width: 0.4, height: 0.2 }
   const region: MessageFocus = { type: 'material_region', ...place, box }
 
+  it('ページ全体は同じ教材の同じページ全体だけと一致する', () => {
+    const page: MessageFocus = { type: 'material_page', ...place }
+    expect(isSameFocus(page, { ...page })).toBe(true)
+    expect(isSameFocus(page, region)).toBe(false)
+    expect(isSameFocus(page, { ...page, page_number: 3 })).toBe(false)
+    expect(isSameFocus(page, { ...page, material_id: 'other' })).toBe(false)
+  })
+
   it.each<[string, MessageFocus | undefined, boolean]>([
     ['同じ範囲', { ...region, box: { ...box } }, true],
     ['左端だけ違う範囲', { ...region, box: { ...box, left: 0.2 } }, false],

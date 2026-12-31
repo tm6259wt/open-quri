@@ -159,16 +159,33 @@ MaterialRegion:
       minimum: 1
     box:
       $ref: '#/PageBox'
+MaterialPage:
+  type: object
+  additionalProperties: false
+  description: 学習者が質問した教材のページ全体。
+  required: [type, material_id, page_number]
+  properties:
+    type:
+      type: string
+      const: material_page
+    material_id:
+      type: string
+      format: uuid
+    page_number:
+      type: integer
+      minimum: 1
 MessageFocus:
   description: この質問が教材のどこについてのものかを示す。
   oneOf:
     - $ref: '#/MaterialPassage'
     - $ref: '#/MaterialRegion'
+    - $ref: '#/MaterialPage'
   discriminator:
     propertyName: type
     mapping:
       material_passage: '#/MaterialPassage'
       material_region: '#/MaterialRegion'
+      material_page: '#/MaterialPage'
 PassageQuestion:
   type: object
   required: [text]
@@ -212,7 +229,7 @@ ChatMessage:
       default: []
     passage_question:
       $ref: '#/PassageQuestion'
-      description: 選んだ文の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。
+      description: 教材の文、囲んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。
     focus:
       $ref: '#/MessageFocus'
       description: 学習者の質問にだけ付く。選択がない場合や古いサーバーからの応答では省略する。
@@ -659,7 +676,7 @@ ChatRequest:
       default: []
     focus:
       $ref: '#/MessageFocus'
-      description: この質問で選んだ文。編集時にも送る。対応していない旧サーバーはこの項目を無視する。
+      description: この質問の対象となる文、囲んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。
     location:
       $ref: context.yaml#/Location
       nullable: true

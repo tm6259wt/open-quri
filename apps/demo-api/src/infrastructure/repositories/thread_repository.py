@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from threading import Lock
-from typing import Any, TypeVar, override
+from typing import Any, TypeVar, assert_never, override
 from uuid import UUID, uuid4
 
 from quri_chat_core.domain.entities.message import Message
@@ -37,6 +37,7 @@ from quri_chat_core.domain.value_objects.context_reference import (
 )
 from quri_chat_core.domain.value_objects.message_feedback_type import MessageFeedbackType
 from quri_chat_core.domain.value_objects.message_focus import (
+    MaterialPage,
     MaterialPassage,
     MaterialRegion,
     MessageFocus,
@@ -64,6 +65,8 @@ def _message_focus(row: sqlite3.Row) -> MessageFocus | None:
     if row["material_id"] is None:
         return None
     material_id = UUID(row["material_id"])
+    if row["page_focus_id"] is not None:
+        return MaterialPage(material_id, row["page_number"])
     if row["text"] is not None:
         return MaterialPassage(material_id, row["page_number"], row["text"])
     box = PageBox(row["box_left"], row["box_top"], row["width"], row["height"])
@@ -430,8 +433,9 @@ class SqliteThreadRepository(ThreadRepository):
         row = self._conn.execute(
             """
             SELECT t.external_id AS thread_id, a.content AS explanation, q.content AS question,
-                   coalesce(f.material_id, r.material_id) AS material_id,
-                   coalesce(f.page_number, r.page_number) AS page_number,
+                   g.message_id AS page_focus_id,
+                   coalesce(f.material_id, r.material_id, g.material_id) AS material_id,
+                   coalesce(f.page_number, r.page_number, g.page_number) AS page_number,
                    f.text, r.box_left, r.box_top, r.width, r.height, p.message_id, p.text AS passage_question
             FROM messages a
             JOIN sequences s ON s.id = a.sequence_id
@@ -439,6 +443,7 @@ class SqliteThreadRepository(ThreadRepository):
             LEFT JOIN messages q ON a.role = 'assistant' AND q.sequence_id = s.id AND q.role = 'user'
             LEFT JOIN message_focus f ON f.message_id = q.id
             LEFT JOIN message_region_focus r ON r.message_id = q.id
+            LEFT JOIN message_page_focus g ON g.message_id = q.id
             LEFT JOIN passage_questions p ON p.message_id = a.id
             WHERE a.external_id = ?
             """,
@@ -792,12 +797,19 @@ class SqliteThreadRepository(ThreadRepository):
                     box.height,
                 ),
             )
-        elif focus is not None:
+        elif isinstance(focus, MaterialPage):
+            self._conn.execute(
+                "INSERT INTO message_page_focus (message_id, material_id, page_number) VALUES (?, ?, ?)",
+                (cursor.lastrowid, str(focus.material_id), focus.page_number),
+            )
+        elif isinstance(focus, MaterialPassage):
             self._conn.execute(
                 "INSERT INTO message_focus (message_id, material_id, page_number, text) "
                 "VALUES (?, ?, ?, ?)",
                 (cursor.lastrowid, str(focus.material_id), focus.page_number, focus.text),
             )
+        elif focus is not None:
+            assert_never(focus)
         return replace(message, id=MessageId(value=external_id))
 
     def _add_answer_sync(
@@ -852,13 +864,15 @@ class SqliteThreadRepository(ThreadRepository):
             """
             SELECT m.sequence_id AS seq_id, m.external_id, m.role, m.content,
                    m.citations, m.msg_references, m.sent_at, m.feedback_type,
-                   coalesce(f.material_id, r.material_id) AS material_id,
-                   coalesce(f.page_number, r.page_number) AS page_number,
+                   g.message_id AS page_focus_id,
+                   coalesce(f.material_id, r.material_id, g.material_id) AS material_id,
+                   coalesce(f.page_number, r.page_number, g.page_number) AS page_number,
                    f.text, r.box_left, r.box_top, r.width, r.height, p.text AS passage_question
             FROM messages m
             LEFT JOIN passage_questions p ON p.message_id = m.id
             LEFT JOIN message_focus f ON f.message_id = m.id
             LEFT JOIN message_region_focus r ON r.message_id = m.id
+            LEFT JOIN message_page_focus g ON g.message_id = m.id
             JOIN sequences s ON m.sequence_id = s.id
             WHERE s.thread_id = ?
             ORDER BY m.sent_at ASC

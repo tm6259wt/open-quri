@@ -1,4 +1,4 @@
-"""教材の文を選んで聞く質問の、受け付け、保存、AI に渡すページ。"""
+"""教材についての質問の、受け付け、保存、AI に渡すページ。"""
 
 import asyncio
 import json
@@ -599,3 +599,69 @@ async def test_範囲の表がないDBの会話を残して囲んだ質問を保
         after = (await client.get(f"/v1/threads/{new}")).json()
         assert before["messages"][0]["focus"]["text"] == _PASSAGE["text"]
         assert after["messages"][0]["focus"]["box"] == _BOX
+
+
+async def _ask_page(client, material_id, page=3):
+    focus = {"type": "material_page", "material_id": material_id, "page_number": page}
+    return await client.post(
+        "/v1/chat",
+        json={"message": "このページは？", "request_token": str(uuid4()), "focus": focus},
+    )
+
+
+@pytest.mark.parametrize(
+    "file,page", [(None, 1), ("hidden.pdf", 1), ("note.md", 1), ("slides.pdf", 6)]
+)
+async def test_公開PDFにないページ全体の質問は保存せず404(client, ids, file, page, agent_app):
+    material_id = ids[file] if file else str(uuid4())
+    assert (await _ask_page(client, material_id, page)).status_code == 404
+    _assert_nothing_saved(agent_app)
+
+
+async def test_機能を切るとページ全体の質問を保存せず422(disabled_app, ids):
+    async with _open(disabled_app) as client:
+        assert (await _ask_page(client, ids["slides.pdf"])).status_code == 422
+    _assert_nothing_saved(disabled_app)
+
+
+@pytest.mark.parametrize("pictured", [True, False])
+async def test_ページ全体の質問にはそのページの文字と作れた画像だけを渡す(
+    client, ids, fake_engine, pictured
+):
+    from contextlib import nullcontext
+
+    with nullcontext() if pictured else patch("PIL.Image.Image.save", side_effect=OSError):
+        response = await _ask_page(client, ids["slides.pdf"])
+    assert "テスト応答です。" in response.text
+    view = fake_engine.focus_view
+    assert view.material_title == "講座"
+    assert [(p.page_number, p.text) for p in view.pages] == [(3, "Third")]
+    if pictured:
+        assert view.picture.height == 1280
+    else:
+        assert view.picture is None
+
+
+async def test_ページの質問を開き直して同じページから問いを作れる(
+    question_app, ids, agent_settings, index_conn, fake_engine, writer
+):
+    focus = {"type": "material_page", "material_id": ids["slides.pdf"], "page_number": 3}
+    async with _open(question_app) as client:
+        thread = _thread_id(await _ask_page(client, ids["slides.pdf"]))
+    question_app.state.chat_conn.close()
+    restarted = create_app(
+        agent_settings, index_conn=index_conn, chat_engine=fake_engine, focus_question_writer=writer
+    )
+    async with _open(restarted) as client:
+        path = f"/v1/threads/{thread}"
+        detail = (await client.get(path)).json()
+        assert detail["title"] == "p.3 このページは？"
+        question, answer = detail["messages"]
+        assert question["focus"] == focus
+        assert "focus" not in answer
+        result = await client.post(f"/v1/messages/{answer['id']}/passage-question")
+        assert result.status_code == 200
+        assert (await client.get(path)).json()["messages"][1]["passage_question"] == result.json()
+        view = writer.write.call_args.kwargs["view"]
+        assert view.picture.height == 2880
+        assert [(p.page_number, p.text) for p in view.pages] == [(3, "Third")]

@@ -356,9 +356,18 @@ class MaterialRegion(BaseModel):
     box: PageBox
 
 
-class MessageFocus(RootModel[MaterialPassage | MaterialRegion]):
+class MaterialPage(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["material_page"]
+    material_id: UUID
+    page_number: Annotated[int, Field(ge=1)]
+
+
+class MessageFocus(RootModel[MaterialPassage | MaterialRegion | MaterialPage]):
     root: Annotated[
-        MaterialPassage | MaterialRegion,
+        MaterialPassage | MaterialRegion | MaterialPage,
         Field(
             description="この質問が教材のどこについてのものかを示す。",
             discriminator="type",
@@ -1237,7 +1246,7 @@ class ChatRequest(BaseModel):
     focus: Annotated[
         MessageFocus | None,
         Field(
-            description="この質問で選んだ文。編集時にも送る。対応していない旧サーバーはこの項目を無視する。"
+            description="この質問の対象となる文、囲んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。"
         ),
     ] = None
     location: Annotated[
@@ -1272,7 +1281,7 @@ class ChatMessage(BaseModel):
     passage_question: Annotated[
         PassageQuestion | None,
         Field(
-            description="選んだ文の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。"
+            description="教材の文、囲んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。"
         ),
     ] = None
     focus: Annotated[

@@ -1,9 +1,9 @@
-"""選んだ文または囲んだ所とその前後のページ。"""
+"""質問の対象と、AI に見せる教材の文字と画像。"""
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, assert_never
 
-from .message_focus import MaterialPassage, MaterialRegion, MessageFocus
+from .message_focus import MaterialPage, MaterialPassage, MaterialRegion, MessageFocus
 
 
 @dataclass(frozen=True)
@@ -41,8 +41,24 @@ class RegionView:
     enlargement: PagePicture
 
 
-type FocusView = PassageView | RegionView
+@dataclass(frozen=True)
+class PageView:
+    page: MaterialPage
+    material_title: str
+    pages: tuple[PageText]
+    picture: PagePicture | None = None
+
+
+type FocusView = PassageView | RegionView | PageView
 
 
 def focus_of(view: FocusView) -> MessageFocus:
-    return view.region if isinstance(view, RegionView) else view.passage
+    match view:
+        case RegionView():
+            return view.region
+        case PassageView():
+            return view.passage
+        case PageView():
+            return view.page
+        case _:
+            assert_never(view)

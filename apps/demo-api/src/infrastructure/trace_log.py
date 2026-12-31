@@ -17,15 +17,22 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, TextIO, assert_never
 
 from quri_chat_core.domain.value_objects.focus_view import (
     FocusView,
     PagePicture,
+    PageView,
+    PassageView,
     RegionView,
     focus_of,
 )
-from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, MessageFocus
+from quri_chat_core.domain.value_objects.message_focus import (
+    MaterialPage,
+    MaterialPassage,
+    MaterialRegion,
+    MessageFocus,
+)
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
@@ -91,13 +98,21 @@ def _view_fields(view: FocusView | None) -> dict[str, Any]:
                 "enlargement": _picture_size(view.enlargement),
             },
         }
-    return {"focus_type": "material_passage", "passage": {**fields, "text": view.passage.text}}
+    if isinstance(view, PageView):
+        return {"focus_type": "material_page", "page": fields}
+    if isinstance(view, PassageView):
+        return {"focus_type": "material_passage", "passage": {**fields, "text": view.passage.text}}
+    assert_never(view)
 
 
 def _question_focus(focus: MessageFocus) -> dict[str, Any]:
     if isinstance(focus, MaterialRegion):
         return {"focus_type": "material_region", "box": asdict(focus.box)}
-    return {"focus_type": "material_passage", "passage": focus.text}
+    if isinstance(focus, MaterialPage):
+        return {"focus_type": "material_page"}
+    if isinstance(focus, MaterialPassage):
+        return {"focus_type": "material_passage", "passage": focus.text}
+    assert_never(focus)
 
 
 def format_trace_json(
@@ -190,8 +205,12 @@ def format_trace_text(record: TraceRecord) -> str:
         focus = focus_of(view)
         if isinstance(focus, MaterialRegion):
             label, selection = "[region]", str(focus.box)
-        else:
+        elif isinstance(focus, MaterialPage):
+            label, selection = "[page]", "ページ全体"
+        elif isinstance(focus, MaterialPassage):
             label, selection = "[passage]", f"「{focus.text}」"
+        else:
+            assert_never(focus)
         pages = ", ".join(str(page.page_number) for page in view.pages)
         size = ""
         if picture := view.picture:

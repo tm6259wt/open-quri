@@ -584,7 +584,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 選んだ文の説明に、教材の例で考える問いを付ける
+         * 教材の文、囲んだ所、またはページ全体の説明に、教材の例で考える問いを付ける
          * @description demo-api のみ。クラウド版にはこの API はない。
          *     説明のメッセージ ID を指定する。同じ説明には保存済みの結果を返す。
          */
@@ -1187,8 +1187,19 @@ export interface components {
             page_number: number;
             box: components["schemas"]["PageBox"];
         };
+        /** @description 学習者が質問した教材のページ全体。 */
+        MaterialPage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "material_page";
+            /** Format: uuid */
+            material_id: string;
+            page_number: number;
+        };
         /** @description この質問が教材のどこについてのものかを示す。 */
-        MessageFocus: components["schemas"]["MaterialPassage"] | components["schemas"]["MaterialRegion"];
+        MessageFocus: components["schemas"]["MaterialPassage"] | components["schemas"]["MaterialRegion"] | components["schemas"]["MaterialPage"];
         ChatRequest: {
             /**
              * @description ユーザーメッセージ本文
@@ -1233,7 +1244,7 @@ export interface components {
              * @default []
              */
             references: components["schemas"]["ContextReference"][];
-            /** @description この質問で選んだ文。編集時にも送る。対応していない旧サーバーはこの項目を無視する。 */
+            /** @description この質問の対象となる文、囲んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。 */
             focus?: components["schemas"]["MessageFocus"];
             /** @description ユーザーの現在地（AI のコンテキスト補助用） */
             location?: components["schemas"]["Location"];
@@ -1754,7 +1765,7 @@ export interface components {
              * @default []
              */
             citations: components["schemas"]["Citation"][];
-            /** @description 選んだ文の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。 */
+            /** @description 教材の文、囲んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。 */
             passage_question?: components["schemas"]["PassageQuestion"];
             /** @description 学習者の質問にだけ付く。選択がない場合や古いサーバーからの応答では省略する。 */
             focus?: components["schemas"]["MessageFocus"];
@@ -3348,7 +3359,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 選んだ文についての質問への回答ではない */
+            /** @description 教材の文、囲んだ所、またはページ全体についての質問への回答ではない */
             409: {
                 headers: {
                     [name: string]: unknown;

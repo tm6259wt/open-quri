@@ -39,7 +39,7 @@ def read_pdf_pages(path: Path, *, first: int = 1, last: int | None = None) -> li
 
 
 def render_pdf_page(path: Path, page_number: int, *, long_side: int) -> PagePicture:
-    """選んだ文のページだけを、回転後の縦横比を保って PNG にする。"""
+    """指定したページを、回転後の縦横比を保って PNG にする。"""
     return _png(_render(path, page_number, long_side))
 
 
