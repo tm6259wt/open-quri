@@ -77,7 +77,7 @@ async def _disconnected(request: Request) -> None:
 async def create_passage_question(
     message_id: UUID, request: Request, questions: FocusQuestionsDep
 ) -> PassageQuestion | Response:
-    """選んだ文や囲んだ所の説明に、教材の例で考える問いを付ける。"""
+    """文、囲んだ所、ページ全体の説明に、教材の例で考える問いを付ける。"""
     if questions is None:
         raise HTTPException(404)
     result = asyncio.create_task(questions.get_or_write(MessageId(message_id)))

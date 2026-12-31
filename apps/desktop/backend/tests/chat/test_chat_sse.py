@@ -313,17 +313,19 @@ class TestChatSSEDataSequence:
         assert second["siblingIds"] == [second["sequenceId"]]
 
 
-async def test_選んだ文を含む質問を保存せずに断る(client: AsyncClient) -> None:
+@pytest.mark.parametrize(
+    "focus", [{"type": "material_passage", "text": "選んだ文"}, {"type": "material_page"}]
+)
+async def test_文やページ全体の質問を保存せずに断る(client: AsyncClient, focus: dict) -> None:
     response = await client.post(
         "/v1/chat",
         json={
             "message": "質問",
             "request_token": _REQUEST_TOKEN,
             "focus": {
-                "type": "material_passage",
+                **focus,
                 "material_id": _REQUEST_TOKEN,
                 "page_number": 1,
-                "text": "選んだ文",
             },
         },
     )

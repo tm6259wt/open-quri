@@ -36,8 +36,13 @@ from quri_chat_core.application.chat_engine_event import (
 )
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.retrieval import RetrievedBlock
-from quri_chat_core.domain.value_objects.focus_view import PagePicture, PageText, PassageView
-from quri_chat_core.domain.value_objects.message_focus import MaterialPassage
+from quri_chat_core.domain.value_objects.focus_view import (
+    PagePicture,
+    PageText,
+    PageView,
+    PassageView,
+)
+from quri_chat_core.domain.value_objects.message_focus import MaterialPage, MaterialPassage
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
@@ -48,6 +53,7 @@ from quri_chat_core.infrastructure.agent_run_state import (
     RetrievalTool,
     RetrievalToolFactory,
 )
+from quri_chat_core.infrastructure.answer_policies import HOMEWORK_RULE, LATEX_RULE
 from quri_chat_core.infrastructure.figure_instructions import (
     FIGURE_INSTRUCTIONS,
     figure_capabilities,
@@ -1702,9 +1708,19 @@ async def test_本文と質問の間に画像を挟んで一つのメッセー�
     ]
 
 
+def _page_view() -> PageView:
+    return PageView(
+        MaterialPage(uuid4(), 2),
+        "教材",
+        (PageText(2, "本文"),),
+        PagePicture(b"page", "image/png", 1280, 720),
+    )
+
+
+@pytest.mark.parametrize("view", [_pictured_view(), _page_view()])
 @pytest.mark.parametrize("status", [400, 415, 422])
 async def test_画像拒否なら一度だけ文字で再送する(
-    status: int, caplog: pytest.LogCaptureFixture
+    status: int, view: PassageView | PageView, caplog: pytest.LogCaptureFixture
 ) -> None:
     prompts = []
 
@@ -1721,7 +1737,7 @@ async def test_画像拒否なら一度だけ文字で再送する(
         model=FunctionModel(stream_function=respond, model_name="text-only"),
         trace_sink=traces.append,
     )
-    events = [e async for e in engine.stream_response("質問", (), focus_view=_pictured_view())]
+    events = [e async for e in engine.stream_response("質問", (), focus_view=view)]
     assert "".join(e.content for e in events if isinstance(e, TextDelta)) == "説明"
     pictured, plain = prompts
     assert plain == f"{pictured[0]}\n\n{pictured[2]}"
@@ -1835,3 +1851,35 @@ async def test_囲んだ所の画像をモデルが拒んだら文字だけで�
         async for _ in engine.stream_response("質問", (), focus_view=view):
             pass
     assert calls == 1
+
+
+async def test_ページ全体の質問は履歴にはページ番号と対象だけを残す():
+    prompts = []
+
+    async def respond(messages, info):
+        prompts.extend(
+            p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)
+        )
+        assert "囲んで聞くと、大きくして読めます" in info.instructions
+        assert HOMEWORK_RULE in info.instructions and LATEX_RULE in info.instructions
+        assert info.model_request_parameters.thinking == "low"
+        assert info.function_tools
+        yield "説明"
+
+    view = _page_view()
+    history = (
+        Message(MessageId(uuid4()), MessageRole.USER, "以前", datetime.now(UTC), focus=view.page),
+    )
+    model = FunctionModel(stream_function=respond, profile={"supports_thinking": True})
+    engine = PydanticAIChatEngine(model=model)
+    async for _ in engine.stream_response("質問", history, focus_view=view):
+        pass
+    subject = "Page: 2\nThe student asks about this page."
+    assert prompts == [
+        f"{subject}\n\n[Student]\n以前",
+        [
+            f"[What the student is looking at]\nMaterial: 教材\n{subject}\n\nTexts of the pages:\n--- p.2 ---\n本文",
+            BinaryContent(data=b"page", media_type="image/png"),
+            "[Student]\n質問",
+        ],
+    ]

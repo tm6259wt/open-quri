@@ -377,3 +377,14 @@ def test_囲んだ範囲と画像の寸法を残し画像自体は残さない()
     assert data["region"]["box"] == {"left": 0, "top": 0, "width": 0.5, "height": 1}
     assert data["region"]["enlargement"] == {"width": 800, "height": 900, "bytes": 7}
     assert "private" not in json.dumps(data) + format_trace_text(record)
+
+
+def test_ページ全体の質問は種類とページ番号を残す():
+    from quri_chat_core.domain.value_objects.focus_view import PageView
+    from quri_chat_core.domain.value_objects.message_focus import MaterialPage
+
+    record = _record(focus_view=PageView(MaterialPage(uuid4(), 3), "教材", (PageText(3, "本文"),)))
+    data = format_trace_json(record, thread_id=THREAD_ID, sequence_id=SEQUENCE_ID, index=INDEX)
+    assert data["focus_type"] == "material_page"
+    assert data["page"]["page_number"] == 3
+    assert "教材 p.3" in format_trace_text(record)

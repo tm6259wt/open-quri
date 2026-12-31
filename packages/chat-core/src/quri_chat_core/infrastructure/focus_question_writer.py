@@ -7,7 +7,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, assert_never
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, ModelRetry
@@ -16,7 +16,12 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserProm
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
-from quri_chat_core.domain.value_objects.focus_view import FocusView, RegionView
+from quri_chat_core.domain.value_objects.focus_view import (
+    FocusView,
+    PageView,
+    PassageView,
+    RegionView,
+)
 from quri_chat_core.infrastructure.focus_prompt import focus_prompt
 
 _JAPANESE = re.compile(r"[ぁ-んァ-ヶ]")
@@ -209,6 +214,14 @@ _PASSAGE = _Prompts(
     _WRITE_TASK.format(subject="passage"),
     _CHECK_TASK.format(subject="passage"),
 )
+_PAGE = _Prompts(
+    _INSTRUCTIONS.format(
+        action="asked about a whole page",
+        context="the text of that page and, when available, a picture of it",
+    ),
+    _WRITE_TASK.format(subject="page"),
+    _CHECK_TASK.format(subject="page"),
+)
 _REGION = _Prompts(
     _INSTRUCTIONS.format(
         action="circled a part of the page",
@@ -235,7 +248,15 @@ class PydanticAIFocusQuestionWriter:
             ModelRequest(parts=[UserPromptPart(content=focus_prompt(view, question))]),
             ModelResponse(parts=[TextPart(content=explanation)]),
         ]
-        prompts = _REGION if isinstance(view, RegionView) else _PASSAGE
+        match view:
+            case RegionView():
+                prompts = _REGION
+            case PageView():
+                prompts = _PAGE
+            case PassageView():
+                prompts = _PASSAGE
+            case _:
+                assert_never(view)
         task = prompts.write
         attempts: list[QuestionAttempt] = []
         decision = None

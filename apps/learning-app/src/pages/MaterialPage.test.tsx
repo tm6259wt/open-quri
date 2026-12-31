@@ -1094,6 +1094,32 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(screen.getByText('選択した文')).toBeVisible()
   })
 
+  it('履歴のページ番号を押すと枠を付けずにそのページへ移る', async () => {
+    useChatStore.setState({ threads: new Map() })
+    await openStoredThread(
+      {
+        id: THREAD_ID,
+        messages: [
+          {
+            id: '1',
+            role: 'user',
+            content: '質問',
+            focus: { type: 'material_page', material_id: mockMaterial.id, page_number: 2 },
+            citations: [],
+            sent_at: '2026-08-08T00:00:00Z',
+          },
+        ],
+        instructor_questions: [],
+      },
+      true
+    )
+    fireEvent.click(screen.getByText('load'))
+    expect(screen.queryByRole('img', { name: '囲んだ所' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'p.2' }))
+    expect(viewerHandle.calls.at(-1)).toBe(2)
+    expect(screen.getByTestId('pdf-viewer')).toHaveAttribute('data-marked', 'null')
+  })
+
   it('履歴の囲んだ所には画像がなく、押すとそのページに枠を付ける', async () => {
     useChatStore.setState({ threads: new Map() })
     await openStoredThread(

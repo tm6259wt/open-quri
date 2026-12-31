@@ -38,4 +38,12 @@ class MaterialRegion:
     box: PageBox
 
 
-type MessageFocus = MaterialPassage | MaterialRegion
+@dataclass(frozen=True)
+class MaterialPage:
+    """学習者が質問した教材のページ全体。"""
+
+    material_id: UUID
+    page_number: int
+
+
+type MessageFocus = MaterialPassage | MaterialRegion | MaterialPage

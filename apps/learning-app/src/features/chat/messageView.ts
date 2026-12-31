@@ -79,9 +79,10 @@ export function toChatMessageItemFromServer(m: ServerChatMessage): ChatMessageIt
   }
 }
 
-/** 同じ教材の同じページで、同じ文か同じ範囲についての質問か */
+/** 同じ教材の同じページで、同じ文、範囲、またはページ全体についての質問か */
 export function isSameFocus(a?: MessageFocus, b?: MessageFocus) {
   if (a?.material_id !== b?.material_id || a?.page_number !== b?.page_number) return false
+  if (a?.type === 'material_page') return b?.type === 'material_page'
   if (a?.type === 'material_passage' && b?.type === 'material_passage') return a.text === b.text
   if (a?.type === 'material_region' && b?.type === 'material_region')
     return (['left', 'top', 'width', 'height'] as const).every(

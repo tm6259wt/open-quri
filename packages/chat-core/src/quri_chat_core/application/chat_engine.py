@@ -34,7 +34,7 @@ class ChatEngine(Protocol):
             message: ユーザーからの新しいメッセージ
             history: 過去のメッセージ履歴（古い順）
             resolved_scope: 解決済みスコープ情報（コース名・講義名・slug）
-            focus_view: 学習者が選んだ文または囲んだ所とその前後のページ
+            focus_view: 質問の対象と、説明に使う教材の文字と画像
 
         Yields:
             ChatEngineEvent（TextDelta / SourceDocument / ReasoningStarted /

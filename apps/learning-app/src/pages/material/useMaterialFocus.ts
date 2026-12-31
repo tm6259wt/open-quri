@@ -37,7 +37,8 @@ export function useMaterialFocus(materialId: string, messages: ChatMessageItem[]
   const marked = state.visited ?? focus
   const asked = messages.some((message) => isSameFocus(message.focus, focus))
   const clear = () => setState({ materialId, mode: 'reading', pictures })
-  const placeOf = (target: MessageFocus): PageMark => {
+  const placeOf = (target: MessageFocus): PageMark | undefined => {
+    if (target.type === 'material_page') return undefined
     const pageNumber = target.page_number
     if (target.type === 'material_region') return { kind: 'region', pageNumber, box: target.box }
     return {

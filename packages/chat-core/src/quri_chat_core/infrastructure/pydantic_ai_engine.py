@@ -7,7 +7,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, assert_never
 from uuid import UUID
 
 from pydantic_ai import Agent, RunContext
@@ -47,7 +47,12 @@ from quri_chat_core.application.chat_engine_event import (
 )
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.retrieval import RetrievedBlock
-from quri_chat_core.domain.value_objects.focus_view import FocusView, PassageView, RegionView
+from quri_chat_core.domain.value_objects.focus_view import (
+    FocusView,
+    PageView,
+    PassageView,
+    RegionView,
+)
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 from quri_chat_core.domain.value_objects.source_document import (
@@ -76,6 +81,7 @@ from quri_chat_core.infrastructure.figure_instructions import (
 )
 from quri_chat_core.infrastructure.figure_review import FigureBlockReviewer, review_figure
 from quri_chat_core.infrastructure.focus_prompt import describe_focus, focus_prompt
+from quri_chat_core.infrastructure.page_instructions import page_rules
 from quri_chat_core.infrastructure.passage_instructions import passage_rules
 from quri_chat_core.infrastructure.region_instructions import REGION_RULES
 from quri_chat_core.infrastructure.trace_record import TraceSink, build_trace_record
@@ -209,6 +215,7 @@ _LANGUAGE_RULE = (
 )
 _BASE_SYSTEM_PROMPT = _ANSWER_RULES + _LANGUAGE_RULE
 _PASSAGE_SYSTEM_PROMPT = passage_rules(_ANSWER_BASIS_TOOL_NAME) + _LANGUAGE_RULE
+_PAGE_SYSTEM_PROMPT = page_rules(_ANSWER_BASIS_TOOL_NAME) + _LANGUAGE_RULE
 _REGION_SYSTEM_PROMPT = REGION_RULES + _LANGUAGE_RULE
 
 
@@ -342,7 +349,7 @@ class PydanticAIChatEngine:
             message: ユーザーからの新しいメッセージ
             history: 過去のメッセージ履歴（古い順）
             resolved_scope: 解決済みスコープ情報（コース名・講義名・slug）
-            focus_view: 学習者が選んだ文または囲んだ所とその前後のページ
+            focus_view: 質問の対象と、説明に使う教材の文字と画像
 
         Yields:
             ChatEngineEvent を逐次yield（reasoning/tool/text/source-document）。
@@ -521,13 +528,13 @@ class PydanticAIChatEngine:
             )
 
         async def _answer() -> AgentRunResult[str]:
-            """文を選んだ質問だけは、モデルが画像を拒んでも文字で説明できる。"""
+            """文やページ全体の質問は、モデルが画像を拒んでも文字で説明できる。"""
             nonlocal focus_view
             try:
                 return await _run(focus_view)
             except ModelHTTPError as exc:
                 if (
-                    not isinstance(focus_view, PassageView)
+                    not isinstance(focus_view, (PassageView, PageView))
                     or not focus_view.picture
                     or response_started
                     or exc.status_code not in (400, 415, 422)
@@ -651,8 +658,12 @@ class PydanticAIChatEngine:
         base = _BASE_SYSTEM_PROMPT
         if isinstance(focus_view, RegionView):
             base = _REGION_SYSTEM_PROMPT
-        elif focus_view:
+        elif isinstance(focus_view, PageView):
+            base = _PAGE_SYSTEM_PROMPT
+        elif isinstance(focus_view, PassageView):
             base = _PASSAGE_SYSTEM_PROMPT
+        elif focus_view is not None:
+            assert_never(focus_view)
         if figures_enabled:
             rules = base.removesuffix(_LANGUAGE_RULE)
             base = f"{rules}{FIGURE_INSTRUCTIONS}\n\n{_LANGUAGE_RULE}"

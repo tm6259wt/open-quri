@@ -427,7 +427,7 @@ function FocusQuote({
   const quote = (
     <span className="flex min-w-0 items-center gap-2 border-s-2 border-accent ps-2 text-sm text-secondary-foreground">
       <bdi className="shrink-0 font-medium">{t('material_note_page', { page })}</bdi>
-      {picture ? (
+      {focus.type === 'material_page' ? null : picture ? (
         <img
           src={picture}
           className="h-8 max-w-28 rounded object-contain"
@@ -435,7 +435,7 @@ function FocusQuote({
         />
       ) : (
         <bdi className="truncate">
-          {focus.type === 'material_passage' ? focus.text : t('material_region')}
+          {focus.type === 'material_region' ? t('material_region') : focus.text}
         </bdi>
       )}
     </span>

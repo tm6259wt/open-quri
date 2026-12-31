@@ -4,6 +4,7 @@ matsuolab/quri の presentation/streaming/chat.py から認可チェック・cou
 """
 
 from collections.abc import AsyncIterator
+from typing import assert_never
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, status
@@ -14,9 +15,9 @@ from py_models import (
     Scope1,
     Scope2,
 )
-from py_models import (
-    MaterialRegion as ContractRegion,
-)
+from py_models import MaterialPage as ContractPage
+from py_models import MaterialPassage as ContractPassage
+from py_models import MaterialRegion as ContractRegion
 from py_models import RootParent as ContractRootParent
 from py_models import SequenceParent as ContractSequenceParent
 from quri_chat_core.application.chat_stream_event import ChatEvent
@@ -29,8 +30,10 @@ from quri_chat_core.domain.value_objects.context_reference import (
     ProbingResultReference,
 )
 from quri_chat_core.domain.value_objects.message_focus import (
+    MaterialPage,
     MaterialPassage,
     MaterialRegion,
+    MessageFocus,
     PageBox,
 )
 from quri_chat_core.domain.value_objects.message_id import MessageId
@@ -161,11 +164,13 @@ async def stream_chat(
                 box = PageBox(**focus.box.model_dump())
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail="Region outside page.") from exc
-            selection: MaterialRegion | MaterialPassage = MaterialRegion(
-                focus.material_id, focus.page_number, box
-            )
-        else:
+            selection: MessageFocus = MaterialRegion(focus.material_id, focus.page_number, box)
+        elif isinstance(focus, ContractPage):
+            selection = MaterialPage(focus.material_id, focus.page_number)
+        elif isinstance(focus, ContractPassage):
             selection = MaterialPassage(focus.material_id, focus.page_number, focus.text)
+        else:
+            assert_never(focus)
         try:
             focus_view = await focus_reader.read(selection)
         except FocusNotFoundError as exc:

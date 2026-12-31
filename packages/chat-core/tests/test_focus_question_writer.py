@@ -200,3 +200,21 @@ async def test_囲んだ所について問いを作り照らす():
     )
     assert len(calls) == 2
     assert all("circled part" in task and "passage" not in task for task in calls)
+
+
+async def test_ページ全体の要点について問いを作り照らす():
+    from quri_chat_core.domain.value_objects.focus_view import PageView
+    from quri_chat_core.domain.value_objects.message_focus import MaterialPage
+
+    calls = []
+    replies = [
+        ("Question", {"question": "何が変わりますか？", "main_point": "要点", "answer": "答え"}),
+        ("Fine", {}),
+    ]
+    writer = PydanticAIFocusQuestionWriter(_model(replies, calls))
+    view = PageView(MaterialPage(uuid4(), 1), "教材", (PageText(1, "本文"),))
+    assert (
+        await writer.write(view=view, question="質問", explanation="説明") == "何が変わりますか？"
+    )
+    assert len(calls) == 2
+    assert all("main point of the page" in task and "passage" not in task for task in calls)
