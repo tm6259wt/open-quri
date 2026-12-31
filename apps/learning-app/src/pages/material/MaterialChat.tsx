@@ -64,6 +64,7 @@ type MaterialChatProps = {
   /** 会話を続けたまま別の教材を開いたときに選択を解除する。 */
   materialId: string
   passageHelpEnabled: boolean
+  pageInView: number | null
   courseSlug: string
   lectureSlug?: string | null
   materialTitle: string
@@ -75,6 +76,7 @@ type MaterialChatProps = {
 
 export function MaterialChat({
   passageHelpEnabled,
+  pageInView,
   materialId,
   courseSlug,
   lectureSlug,
@@ -185,7 +187,7 @@ export function MaterialChat({
     return mergeInstructorQuestionMarkers(base, instructorQuestions)
   }, [thread?.messages, serverThread?.messages, instructorQuestions])
 
-  const selection = useMaterialFocus(materialId, messages)
+  const selection = useMaterialFocus(materialId, pageInView)
   const { enabled, setEnabled } = useQuestionSettingStore()
   const questions = usePassageQuestion(materialId, courseSlug)
   const handleSubmit = (text: string) => {
@@ -195,6 +197,14 @@ export function MaterialChat({
     const scopeType = 'material' as const
     // references を別々に作ると、送信内容と analytics の添付数がずれる。
     const references: ContextReference[] = []
+    const location =
+      !selection.sharing || selection.pageInView === null
+        ? undefined
+        : {
+            segments: [
+              { type: 'material' as const, id: materialId, page_number: selection.pageInView },
+            ],
+          }
     const requestToken = sendMessage(text, {
       threadId: threadId ?? undefined,
       scope: lectureSlug
@@ -210,13 +220,20 @@ export function MaterialChat({
             label: materialTitle,
           },
       references,
-      focus: selection.focus,
+      ...(location ? { location } : { focus: selection.focus }),
       // 札は次の質問にも付いたままなので、同じ対象への問いは一度だけ頼む
       onAnswerFinished: questions.beginSend(
         passageHelpEnabled && enabled && !!selection.focus && !selection.asked
       ),
       onThreadConfirmed: (realThreadId) => setActiveThread({ kind: 'confirmed', id: realThreadId }),
     })
+    selection.markAsked()
+    const targets = {
+      has_passage: selection.focus?.type === 'material_passage',
+      has_region: selection.focus?.type === 'material_region',
+      has_page: selection.focus?.type === 'material_page',
+      has_page_in_view: !!location,
+    }
     // chat_message_send: クリック時即送信（SSE 確定前）
     if (threadId) {
       trackEvent('chat_message_send', {
@@ -227,8 +244,7 @@ export function MaterialChat({
         course_slug: courseSlug,
         ...(lectureSlug ? { lecture_slug: lectureSlug } : {}),
         attached_material_count: references.length,
-        has_passage: selection.focus?.type === 'material_passage',
-        has_region: selection.focus?.type === 'material_region',
+        ...targets,
         message_length: text.length,
       })
     } else {
@@ -240,8 +256,7 @@ export function MaterialChat({
         course_slug: courseSlug,
         ...(lectureSlug ? { lecture_slug: lectureSlug } : {}),
         attached_material_count: references.length,
-        has_passage: selection.focus?.type === 'material_passage',
-        has_region: selection.focus?.type === 'material_region',
+        ...targets,
         message_length: text.length,
       })
     }

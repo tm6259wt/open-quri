@@ -76,6 +76,7 @@ export type MaterialViewerContent = {
   currentPage: number | null
   /** 全ページが収まる場合はスクロール通知が来ないので、選択したページを明示する。 */
   onFocusPageChange: (page: number) => void
+  pagePicture: PdfViewerHandle['pagePicture']
   goToPage: PdfViewerHandle['goToPage']
 }
 
@@ -285,6 +286,7 @@ export function MaterialViewer({
             : null,
         currentPage,
         onFocusPageChange: setCurrentPage,
+        pagePicture: (page, done) => viewerRef.current?.pagePicture(page, done),
         goToPage: (pageNumber, selection) =>
           viewerRef.current?.goToPage(pageNumber, selection) ?? false,
       }}

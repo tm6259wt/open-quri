@@ -2,8 +2,10 @@ import { useRef, type PointerEvent } from 'react'
 
 type PageBox = { left: number; top: number; width: number; height: number }
 export type PageRegion = { pageNumber: number; box: PageBox }
+/** 切り抜きを、描き終わっていればその場で、描いている途中なら終わってから渡す。 */
+export type TakePicture = (done: (picture: string) => void) => void
 export type RegionDrawingProps = {
-  onDraw: (region: PageRegion & { picture: string }) => void
+  onDraw: (region: PageRegion, takePicture: TakePicture) => void
   onCancel: () => void
 }
 
@@ -28,6 +30,19 @@ function crop(canvas: HTMLCanvasElement, box: PageBox) {
       picture.height
     )
   return picture.toDataURL()
+}
+
+export function cutOut(page: Element, box: PageBox, done: (picture: string) => void) {
+  const check = () => {
+    const canvas = page.querySelector('canvas')
+    // react-pdf は描くたびに canvas を隠し、終わると見せる。
+    if (!canvas?.width || canvas.style.visibility === 'hidden') return
+    observer.disconnect()
+    done(crop(canvas, box))
+  }
+  const observer = new MutationObserver(check)
+  observer.observe(page, { subtree: true, childList: true, attributeFilter: ['style'] })
+  check()
 }
 
 type Stroke = {
@@ -101,8 +116,9 @@ export function RegionDrawing({
         const path = move(event)
         if (!path) return
         reset()
-        const canvas = event.currentTarget.parentElement?.querySelector('canvas')
-        if (!canvas?.width || !canvas.height) return
+        const page = event.currentTarget.parentElement
+        const canvas = page?.querySelector('canvas')
+        if (!page || !canvas?.width || !canvas.height) return
         const box = {
           left: path.left,
           top: path.top,
@@ -119,7 +135,7 @@ export function RegionDrawing({
           box.height = 1 / canvas.height
           box.top = Math.min(box.top, 1 - box.height)
         }
-        onDraw({ pageNumber, box, picture: crop(canvas, box) })
+        onDraw({ pageNumber, box }, (done) => cutOut(page, box, done))
       }}
       onLostPointerCapture={reset}
     >

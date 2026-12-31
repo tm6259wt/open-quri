@@ -1,16 +1,17 @@
 import type { PageMark, MaterialFullViewerProps } from '@quri/material-viewer'
 import { useState } from 'react'
-import {
-  isSameFocus,
-  type ChatMessageItem,
-  type MaterialPassage,
-  type MessageFocus,
-} from '@/features/chat'
+import { create } from 'zustand'
+import { isSameFocus, type MaterialPassage, type MessageFocus } from '@/features/chat'
 
-type Region = Extract<MessageFocus, { type: 'material_region' }>
-type Selection =
+// 教材を開き直しても選んだ設定を保ち、再読み込みでは既定に戻す。
+const useSharePage = create(() => true)
+
+type Place = Exclude<MessageFocus, MaterialPassage>
+type TakePicture = Parameters<NonNullable<MaterialFullViewerProps['drawing']>['onDraw']>[1]
+type Selection = { asked: boolean } & (
   | { focus: MaterialPassage; occurrence?: number }
-  | { focus: Region; occurrence?: never }
+  | { focus: Place; occurrence?: never }
+)
 
 // 引用からの移動では印だけを替える。囲むのをやめたときは、それまでの札と印に戻る。
 type FocusState = {
@@ -21,25 +22,29 @@ type FocusState = {
   pictures: Map<string, string>
 }
 
-function regionKey({ material_id, page_number, box }: Region) {
-  return [material_id, page_number, box.left, box.top, box.width, box.height].join('/')
+function placeKey(place: Place) {
+  const page = [place.material_id, place.page_number]
+  if (place.type === 'material_page') return page.join('/')
+  const { left, top, width, height } = place.box
+  return [...page, left, top, width, height].join('/')
 }
 
 function initialState(materialId: string): FocusState {
   return { materialId, mode: 'reading', pictures: new Map() }
 }
 
-export function useMaterialFocus(materialId: string, messages: ChatMessageItem[]) {
+export function useMaterialFocus(materialId: string, pageInView: number | null) {
+  const sharing = useSharePage()
   const [state, setState] = useState(() => initialState(materialId))
   if (state.materialId !== materialId) setState(initialState(materialId))
   const { selection, pictures } = state
   const focus = selection?.focus
   const marked = state.visited ?? focus
-  const asked = messages.some((message) => isSameFocus(message.focus, focus))
+  const asked = selection?.asked ?? false
   const clear = () => setState({ materialId, mode: 'reading', pictures })
-  const placeOf = (target: MessageFocus): PageMark | undefined => {
-    if (target.type === 'material_page') return undefined
+  const placeOf = (target: MessageFocus): PageMark => {
     const pageNumber = target.page_number
+    if (target.type === 'material_page') return { kind: 'page', pageNumber }
     if (target.type === 'material_region') return { kind: 'region', pageNumber, box: target.box }
     return {
       kind: 'passage',
@@ -48,38 +53,52 @@ export function useMaterialFocus(materialId: string, messages: ChatMessageItem[]
       ...(isSameFocus(target, focus) && { occurrence: selection?.occurrence }),
     }
   }
+  const selectPlace = (focus: Place, takePicture: TakePicture) => {
+    setState({ materialId, mode: 'reading', pictures, selection: { focus, asked: false } })
+    // ページを描いている途中なら、絵だけが後から届く。所ごとに覚えるので、選び直していても混ざらない。
+    takePicture((picture) =>
+      setState((now) => ({ ...now, pictures: new Map(now.pictures).set(placeKey(focus), picture) }))
+    )
+  }
   const drawing: MaterialFullViewerProps['drawing'] =
     state.mode === 'drawing'
       ? {
           onCancel: () => setState({ ...state, mode: 'reading' }),
-          onDraw: ({ pageNumber, box, picture }) => {
-            const region: Region = {
-              type: 'material_region',
-              material_id: materialId,
-              page_number: pageNumber,
-              box,
-            }
-            setState({
-              materialId,
-              mode: 'reading',
-              selection: { focus: region },
-              pictures: new Map(pictures).set(regionKey(region), picture),
-            })
-          },
+          onDraw: ({ pageNumber, box }, takePicture) =>
+            selectPlace(
+              { type: 'material_region', material_id: materialId, page_number: pageNumber, box },
+              takePicture
+            ),
         }
       : undefined
   return {
     focus,
+    pageInView: focus ? null : pageInView,
+    sharing,
+    toggleSharing: () => useSharePage.setState(!sharing),
     asked,
+    markAsked: () => {
+      if (selection && !asked) setState({ ...state, selection: { ...selection, asked: true } })
+    },
     clear,
     drawing,
     toggleDrawing: () => setState({ ...state, mode: drawing ? 'reading' : 'drawing' }),
     pictureOf: (target: MessageFocus) =>
-      target.type === 'material_region' ? pictures.get(regionKey(target)) : undefined,
+      target.type === 'material_passage' ? undefined : pictures.get(placeKey(target)),
     marked: marked && placeOf(marked),
     placeOf,
+    selectPage: (pageNumber: number, takePicture: TakePicture) =>
+      selectPlace(
+        { type: 'material_page', material_id: materialId, page_number: pageNumber },
+        takePicture
+      ),
     select: (focus: MaterialPassage, occurrence?: number) =>
-      setState({ materialId, mode: 'reading', pictures, selection: { focus, occurrence } }),
+      setState({
+        materialId,
+        mode: 'reading',
+        pictures,
+        selection: { focus, occurrence, asked: false },
+      }),
     visit: (origin: MessageFocus) => setState({ ...state, mode: 'reading', visited: origin }),
     changeChat: () => {
       if (asked || !selection) clear()

@@ -76,6 +76,48 @@ describe('Chat API Handler', () => {
     resetChatState()
   })
   afterAll(() => server.close())
+  const material = 'llm-2026s-lecture-01-mat-pdf-3'
+  const page = { type: 'material_page', material_id: material, page_number: 2 }
+  const location = { segments: [{ type: 'material', id: material, page_number: 2 }] }
+
+  it.each(['このページ', 'この図', 'ここ'])(
+    '%s についての質問なら返事と保存した質問にページが付く',
+    async (subject) => {
+      const sequence = await readDataSequence(
+        await postChat({ thread_id: threadId, message: subject + 'は何の話？', location })
+      )
+      expect(sequence).toMatchObject({ focus: page })
+      const [question, answer] = (await getThread(threadId)).messages
+      expect(question.focus).toEqual(page)
+      expect(answer.content).toContain('5 時間前')
+    }
+  )
+
+  it('別の話をすると表示中のページは残らない', async () => {
+    const sequence = await readDataSequence(
+      await postChat({ thread_id: threadId, message: 'トークンとは？', location })
+    )
+    expect(sequence).not.toHaveProperty('focus')
+    expect((await getThread(threadId)).messages[0].focus).toBeUndefined()
+  })
+
+  it('ページ全体を選ぶと自動でページが付いたときと同じ説明を返し、最初のページでも問いを出す', async () => {
+    await completeChat({ thread_id: threadId, message: '教えて', focus: page })
+    const answer = (await getThread(threadId)).messages[1]
+    expect(answer.content).toContain('5 時間前')
+    await completeChat({
+      thread_id: threadId,
+      message: '教えて',
+      focus: { ...page, page_number: 1 },
+    })
+    const reply = (await getThread(threadId)).messages[3]
+    expect(reply.content).not.toContain('5 時間前')
+    const response = await fetch('/v1/messages/' + reply.id + '/passage-question', {
+      method: 'POST',
+    })
+    expect(response.status).toBe(200)
+  })
+
   it.each([2, 3])('LRU の %i ページを囲むと、2 ページ目だけ C の行を説明する', async (page) => {
     await completeChat({
       message: '教えて',

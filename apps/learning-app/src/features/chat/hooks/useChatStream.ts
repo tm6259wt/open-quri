@@ -54,6 +54,10 @@ function streamErrorMessage(errorCode: StreamErrorCode): string {
   }
 }
 
+type MaterialContext =
+  | { focus?: MessageFocus; location?: never }
+  | { focus?: never; location: components['schemas']['Location'] }
+
 export function useChatStream(trackingThreadId?: string) {
   const client = useClient()
   const queryClient = useQueryClient()
@@ -232,6 +236,7 @@ export function useChatStream(trackingThreadId?: string) {
                   receivedSequenceMetadata = true
                   // スレッド詳細を再取得せずに送信直後の編集・バージョン切替を可能にする
                   store.applySequenceMetadata(key, {
+                    focus: event.data.focus,
                     sequenceId: event.data.sequenceId,
                     parentSequenceId: event.data.parentSequenceId,
                     siblingIndex: event.data.siblingIndex,
@@ -411,10 +416,9 @@ export function useChatStream(trackingThreadId?: string) {
   const sendMessage = useCallback(
     (
       text: string,
-      options?: {
+      options?: MaterialContext & {
         threadId?: string
         scope?: ScopeRef | null
-        focus?: MessageFocus
         references?: ContextReference[]
         parent?: components['schemas']['Parent']
         editMessageId?: string
@@ -500,6 +504,7 @@ export function useChatStream(trackingThreadId?: string) {
         ...(options?.parent != null && { parent: options.parent }),
         message: text,
         request_token: requestToken,
+        ...(options?.location && { location: options.location }),
         // 既存スレッドにはスコープを送らない（400エラー回避）
         ...(!isExistingThread &&
           options?.scope != null && { scope: serializeScope(options.scope) }),

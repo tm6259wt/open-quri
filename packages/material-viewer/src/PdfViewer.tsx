@@ -16,7 +16,7 @@ import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
 import { passageRange, type PagePassage } from './pageText'
 import { centerPoint, PageOverlay, type PageSelectionProps } from './PageOverlay'
-import { RegionDrawing, type PageRegion } from './RegionDrawing'
+import { cutOut, RegionDrawing, type PageRegion } from './RegionDrawing'
 import { stableCacheKey } from './stableCacheKey'
 import { PdfSkeleton } from './PdfSkeleton'
 
@@ -172,12 +172,14 @@ export type PdfViewerFullProps = PdfViewerCommonProps &
   }
 
 export type PdfViewerHandle = {
+  pagePicture: (page: number, done: (picture: string) => void) => void
   /** 指定ページ（1-based）の印を中央に表示し、印がない場合はページ全体を中央に置く（収まらなければ先頭にそろえる）。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
   goToPage: (
     page: number,
     target?:
       | (Pick<PagePassage, 'text' | 'occurrence'> & { kind?: 'passage' })
       | { kind: 'region'; box: PageRegion['box'] }
+      | { kind: 'page' }
   ) => boolean
 }
 
@@ -374,6 +376,10 @@ export function PdfViewer(props: PdfViewerProps) {
   useImperativeHandle(
     props.mode === 'full' ? props.ref : undefined,
     () => ({
+      pagePicture: (page, done) => {
+        const wrapper = pageRefs.current.get(page)
+        if (wrapper) cutOut(wrapper, { left: 0, top: 0, width: 1, height: 1 }, done)
+      },
       goToPage: (page, target) => {
         // 寸法と幅の確定前は着地がずれ、幅 0（非表示）では動かないまま復元の待機だけが消える
         if (numPages == null || pageDims == null || !pageWidth) return false
@@ -392,7 +398,10 @@ export function PdfViewer(props: PdfViewerProps) {
             bounds.top + bounds.height * (box.top + box.height / 2)
           )
         } else {
-          const rect = target && passageRange(wrapper, target)?.getBoundingClientRect()
+          const rect =
+            target && target.kind !== 'page'
+              ? passageRange(wrapper, target)?.getBoundingClientRect()
+              : undefined
           if (rect?.height) {
             centerPoint(root, rect.left + rect.width / 2, rect.top + rect.height / 2)
           } else {
@@ -652,10 +661,8 @@ export function PdfViewer(props: PdfViewerProps) {
             {numPages != null &&
               pageDims != null &&
               Array.from({ length: numPages }, (_, i) => i + 1).map((pageNumber) => {
-                const box =
-                  props.mark?.kind === 'region' && props.mark.pageNumber === pageNumber
-                    ? props.mark.box
-                    : null
+                const mark = props.mark?.pageNumber === pageNumber ? props.mark : null
+                const box = mark?.kind === 'region' ? mark.box : null
                 const dims = pageDims.get(pageNumber)
                 // react-pdf の canvas 高さと計算順まで同じ式にして 1px のズレも作らない
                 const wrapperHeight =
@@ -677,16 +684,20 @@ export function PdfViewer(props: PdfViewerProps) {
                       renderCanvas={canvasPages.has(pageNumber)}
                       width={pageWidth}
                     />
-                    {box && (
+                    {(box || mark?.kind === 'page') && (
                       <div
                         aria-hidden="true"
                         className="quri-region-frame pointer-events-none absolute z-10 rounded-sm"
-                        style={{
-                          left: box.left * 100 + '%',
-                          top: box.top * 100 + '%',
-                          width: box.width * 100 + '%',
-                          height: box.height * 100 + '%',
-                        }}
+                        style={
+                          box
+                            ? {
+                                left: box.left * 100 + '%',
+                                top: box.top * 100 + '%',
+                                width: box.width * 100 + '%',
+                                height: box.height * 100 + '%',
+                              }
+                            : { inset: 0 }
+                        }
                       />
                     )}
                     {props.drawing && canvasPages.has(pageNumber) && (

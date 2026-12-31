@@ -135,6 +135,8 @@ interface ChatMessageSendParamsNew {
   /** 質問の対象の種類だけを記録し、文や位置、画像は送らない。 */
   has_passage?: boolean
   has_region?: boolean
+  has_page?: boolean
+  has_page_in_view?: boolean
   message_length: number
 }
 
@@ -149,6 +151,8 @@ interface ChatMessageSendParamsExisting {
   /** 質問の対象の種類だけを記録し、文や位置、画像は送らない。 */
   has_passage?: boolean
   has_region?: boolean
+  has_page?: boolean
+  has_page_in_view?: boolean
   message_length: number
 }
 

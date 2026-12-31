@@ -71,6 +71,24 @@ it('チャットでは以前の問いも本文だけを表示する', () => {
   expect(screen.queryByRole('button', { name: /スキップ|もう一度見る/ })).toBeNull()
 })
 
+it('同じページの話が続いても、各質問からそのページに戻れる', () => {
+  const focus = { type: 'material_page' as const, material_id: 'lru', page_number: 2 }
+  render(
+    <ChatConversation
+      messages={[
+        { id: 'q1', role: 'user', content: 'このページは？', focus },
+        { id: 'a', role: 'assistant', content: '説明' },
+        { id: 'q2', role: 'user', content: 'この図は？', focus },
+      ]}
+      focusNavigation={{ materialId: 'lru', count: 3, jump: vi.fn() }}
+      inputValue=""
+      onInputChange={() => {}}
+      onSubmit={() => {}}
+    />
+  )
+  expect(screen.getAllByRole('button', { name: 'p.2' })).toHaveLength(2)
+})
+
 it('囲んだ所についての質問の上に、ページと囲んだ所の札が出て、押すとそのページへ移る', () => {
   const focus = {
     type: 'material_region' as const,
