@@ -50,8 +50,8 @@ from src.application.catalog import ScopeResolver
 
 logger = logging.getLogger(__name__)
 
-# 手元のモデルで 1 秒ほどかかる。答えを待つ人を、見分けるためだけに長く待たせない
-_SORT_TIMEOUT_S = 5
+# 手元のモデルで 1 秒ほどかかり、途中でやめた仕事の絵を読み終えるまで待たされることもある（最大 13 秒）。時間切れの道は 1 分以上かかる
+_SORT_TIMEOUT_S = 30
 
 
 @dataclass(frozen=True)

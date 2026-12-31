@@ -763,11 +763,11 @@ async def test_AIが前の仕事を終えるまで待たされても見分ける
 
     async def sort_after_busy(*_args):
         nonlocal waited
-        waited = 8
+        waited = 13
         await asyncio.sleep(0.01)
         return PageSortResult("page")
 
-    # 8 秒を本当には待たず、時計だけを進める
+    # 13 秒を本当には待たず、時計だけを進める
     monkeypatch.setattr(loop, "time", lambda: real_time() + waited)
     material_id = ids["slides.pdf"]
     with patch("src.main.PydanticAIPageQuestionSorter.sort", side_effect=sort_after_busy):
