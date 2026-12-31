@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-
 import { ErrorBoundary } from 'react-error-boundary'
 import { PdfViewer } from './PdfViewer'
 import type { PdfViewerFullProps, PdfViewerHandle } from './PdfViewer'
+import type { RegionDrawingProps } from './RegionDrawing'
 
 // --- IntersectionObserver / ResizeObserver stubs ---
 
@@ -1132,8 +1133,45 @@ describe('PdfViewer', () => {
       return { ref, onPageChange }
     }
 
+    it('ページ全体を選ぶとそのページだけを枠で囲む', async () => {
+      renderFull({ mark: { kind: 'page', pageNumber: 2 } })
+      await waitForPagesReady(5)
+      const frames = document.querySelectorAll('.quri-region-frame')
+      expect(frames).toHaveLength(1)
+      expect(frames[0].parentElement).toHaveAttribute('data-page-number', '2')
+      expect(frames[0]).toHaveStyle({ inset: '0' })
+    })
+
+    it('描き終わったページはその場で、描いている途中なら終わってから、長辺480pxの画像を渡す', async () => {
+      const { ref } = renderFull()
+      await waitForPagesReady(5)
+      const late = vi.fn()
+      ref.current!.pagePicture(2, late)
+      const page = document.querySelector('[data-page-number="2"]')!
+      const canvas = document.createElement('canvas')
+      canvas.width = 800
+      canvas.height = 1600
+      canvas.style.visibility = 'hidden'
+      page.append(canvas)
+      const drawImage = vi.fn()
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        drawImage,
+      } as unknown as CanvasRenderingContext2D)
+      vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png,page')
+      await act(async () => {})
+      expect(drawImage).not.toHaveBeenCalled()
+      canvas.style.visibility = ''
+      await waitFor(() => expect(late).toHaveBeenCalledExactlyOnceWith('data:image/png,page'))
+      const now = vi.fn()
+      ref.current!.pagePicture(2, now)
+      expect(now).toHaveBeenCalledExactlyOnceWith('data:image/png,page')
+      expect(drawImage).toHaveBeenCalledWith(canvas, 0, 0, 800, 1600, 0, 0, 240, 480)
+    })
+
     async function startDrawing(zoom = 1) {
-      const drawing = { onDraw: vi.fn(), onCancel: vi.fn() }
+      const picture = vi.fn()
+      const onDraw = vi.fn<RegionDrawingProps['onDraw']>((_, takePicture) => takePicture(picture))
+      const drawing = { onDraw, onCancel: vi.fn() }
       const props = { ...defaultProps, mode: 'full' as const, zoom }
       const { rerender } = render(<PdfViewer {...props} drawing={drawing} />, { wrapper: Wrapper })
       await waitForPagesReady(5)
@@ -1166,6 +1204,7 @@ describe('PdfViewer', () => {
       })
       return {
         drawing,
+        picture,
         surface,
         point,
         drawImage,
@@ -1178,21 +1217,33 @@ describe('PdfViewer', () => {
     it.each([0.5, 1, 2])(
       '倍率 %s で半分スクロールした右から左に読む画面でも左端から測って切り抜く',
       async (zoom) => {
-        const { drawing, surface, point, drawImage, canvas } = await startDrawing(zoom)
+        const { drawing, picture, surface, point, drawImage, canvas } = await startDrawing(zoom)
         surface.closest('[data-page-number]')!.setAttribute('dir', 'rtl')
         fireEvent.pointerDown(surface, point(0.25, 0.75))
         fireEvent.pointerMove(surface, point(0.5, 0.625))
         fireEvent.pointerMove(surface, point(0.75, 0.75))
         fireEvent.pointerMove(surface, point(0.5, 0.875))
         fireEvent.pointerUp(surface, point(0.25, 0.75))
-        expect(drawing.onDraw).toHaveBeenCalledExactlyOnceWith({
-          pageNumber: 2,
-          box: { left: 0.25, top: 0.625, width: 0.5, height: 0.25 },
-          picture: 'data:image/png,480x120',
-        })
+        expect(drawing.onDraw).toHaveBeenCalledExactlyOnceWith(
+          { pageNumber: 2, box: { left: 0.25, top: 0.625, width: 0.5, height: 0.25 } },
+          expect.any(Function)
+        )
+        expect(picture).toHaveBeenCalledExactlyOnceWith('data:image/png,480x120')
         expect(drawImage).toHaveBeenCalledWith(canvas, 400, 500, 800, 200, 0, 0, 480, 120)
       }
     )
+
+    it('描いている途中に囲むと、その場で選び、描き終わってから切り抜く', async () => {
+      const { drawing, picture, surface, point, canvas } = await startDrawing()
+      canvas.style.visibility = 'hidden'
+      fireEvent.pointerDown(surface, point(0.25, 0.25))
+      fireEvent.pointerUp(surface, point(0.75, 0.75))
+      expect(drawing.onDraw).toHaveBeenCalledOnce()
+      await act(async () => {})
+      expect(picture).not.toHaveBeenCalled()
+      canvas.style.visibility = ''
+      await waitFor(() => expect(picture).toHaveBeenCalledExactlyOnceWith('data:image/png,480x240'))
+    })
 
     it('タップと小さな線は無視し、次の線は描き始めたページの端までに収める', async () => {
       const { surface, point, drawing } = await startDrawing()
@@ -1204,10 +1255,8 @@ describe('PdfViewer', () => {
       fireEvent.pointerDown(surface, point(0.25, 0.75))
       fireEvent.pointerUp(surface, point(-0.2, 1.2))
       expect(drawing.onDraw).toHaveBeenCalledWith(
-        expect.objectContaining({
-          pageNumber: 2,
-          box: { left: 0, top: 0.75, width: 0.25, height: 0.25 },
-        })
+        { pageNumber: 2, box: { left: 0, top: 0.75, width: 0.25, height: 0.25 } },
+        expect.any(Function)
       )
     })
 

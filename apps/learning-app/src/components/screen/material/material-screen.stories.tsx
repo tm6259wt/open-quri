@@ -4,7 +4,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { ExternalLink, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { PassageAskButton, FocusChip } from '@/components/material/material-focus'
+import { PassageAskButton, FocusChip, PageInViewChip } from '@/components/material/material-focus'
 import { MaterialScreen, type MaterialChatProps } from './material-screen'
 import type { ChatMessageItem } from '@/features/chat'
 import { AnnotationsPanel, type NoteSortOrder, type NoteView } from '@/features/annotations'
@@ -731,6 +731,74 @@ export const ClosingWhileSavingAnnotations: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('button', { name: '閉じる' })).toBeDisabled()
     await expect(canvas.getByText('メモを保存しています…')).toBeVisible()
+  },
+}
+
+const pageFocus = { type: 'material_page' as const, material_id: 'lru', page_number: 2 }
+
+function PageStory({ initial }: { initial: 'sharing' | 'private' | 'chosen' }) {
+  const [sharing, setSharing] = useState(initial !== 'private')
+  const [chosen, setChosen] = useState(initial === 'chosen')
+  const [input, setInput] = useState('')
+  const t = useTranslation()
+  return (
+    <MaterialScreen
+      onClose={() => {}}
+      currentPage={2}
+      totalPages={3}
+      chatPanelOpen
+      inputValue={input}
+      onInputChange={setInput}
+      selectedFocus={chosen ? pageFocus : undefined}
+      placeholder={chosen ? t('material_passage_placeholder') : undefined}
+      emptyMessage={chosen ? t('material_page_question') : undefined}
+      inputPrefix={
+        chosen ? (
+          <FocusChip focus={pageFocus} onRemove={() => setChosen(false)} />
+        ) : (
+          <PageInViewChip
+            page={2}
+            sharing={sharing}
+            onToggle={() => setSharing(!sharing)}
+            onChoose={() => setChosen(true)}
+          />
+        )
+      }
+    >
+      <div className="flex h-full items-center justify-center p-4">
+        <div className={chosen ? 'quri-region-frame w-full' : 'w-full'}>
+          <PdfPlaceholder />
+        </div>
+      </div>
+    </MaterialScreen>
+  )
+}
+
+/** 読んでいるページを添えて質問する。 */
+export const PageInView: Story = { render: () => <PageStory initial="sharing" /> }
+
+/** 自動でページを伝えない間も、自分で選んで質問できる。 */
+export const PageNotShared: Story = { render: () => <PageStory initial="private" /> }
+
+/** 質問を言葉にできないときも、ページ全体を選んで送れる。 */
+export const WholePage: Story = { render: () => <PageStory initial="chosen" /> }
+
+/** 右から読むときも選択と解除をキーボードで操作できる。 */
+export const PageInViewRtl: Story = {
+  ...PageInView,
+  globals: { locale: 'ar' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const choose = await canvas.findByRole('button', { name: 'اختيار الصفحة كاملة' })
+    await expect(getComputedStyle(choose).direction).toBe('rtl')
+    await expect(canvas.getByText('أنت تشاهد ص. 2')).toBeVisible()
+    choose.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(canvas.getByRole('textbox')).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    await expect(canvas.getByRole('button', { name: 'إزالة الصفحة كاملة' })).toHaveFocus()
+    await userEvent.keyboard(' ')
+    await expect(canvas.getByRole('button', { name: 'إيقاف مشاركة الصفحة الحالية' })).toBeVisible()
   },
 }
 

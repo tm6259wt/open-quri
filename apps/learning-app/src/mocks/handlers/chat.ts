@@ -6,6 +6,7 @@ import { getMockResponse } from '../data/sample-responses'
 type UpdateThreadRequest = components['schemas']['UpdateThreadRequest']
 
 interface ChatRequestBody {
+  location?: components['schemas']['Location']
   focus?: components['schemas']['MessageFocus']
   message: string
   thread_id: string | null
@@ -228,7 +229,26 @@ function activePathMessages(thread: StoredThread): StoredMessage[] {
   ])
 }
 
+function pageForQuestion({
+  message,
+  location,
+  focus,
+}: ChatRequestBody): components['schemas']['MaterialPage'] | undefined {
+  if (focus || location?.segments.length !== 1 || !/このページ|この図|ここ/.test(message)) return
+  const [segment] = location.segments
+  if (segment.type !== 'material' || !segment.id || !segment.page_number) return
+  return { type: 'material_page', material_id: segment.id, page_number: segment.page_number }
+}
+
 function replyToChat(body: ChatRequestBody, previous?: StoredMessage) {
+  if (body.focus?.type === 'material_page') {
+    return {
+      response:
+        body.focus.material_id.endsWith('-mat-pdf-3') && body.focus.page_number === 2
+          ? 'p.2 は、キャッシュが満杯のときにどれを捨てるかを決める例です。A は 1 分前、B は 20 分前、C は 5 時間前に使いました。最後に使ってから最も時間がたった C を捨てて D を入れます。'
+          : 'このページの見出しが主題です。まず見出しを読み、本文にどんな例が挙がっているかを見てみましょう。',
+    }
+  }
   if (previous?.passage_question && body.message.includes('トークン')) {
     return {
       response:
@@ -455,10 +475,16 @@ export const chatHandlers = [
     const asked = located.thread.question_count
     await mswDelay(2000)
     // 画面が依頼をやめても MSW には届かないので、待つ間に次の質問が来たかで見分ける
-    if (asked !== located.thread.question_count || located.focus.page_number === 1)
+    if (
+      asked !== located.thread.question_count ||
+      (located.focus.type !== 'material_page' && located.focus.page_number === 1)
+    )
       return new HttpResponse(null, { status: 204 })
     const question = {
-      text: 'D を入れたあと、ほかの物を使わずに E が来ました。A と B のどちらを捨てますか？',
+      text:
+        located.focus.type === 'material_page' && located.focus.page_number !== 2
+          ? 'このページの例では、どれを先に捨てますか？'
+          : 'D を入れたあと、ほかの物を使わずに E が来ました。A と B のどちらを捨てますか？',
     }
     located.message.passage_question = question
     return HttpResponse.json(question)
@@ -510,7 +536,9 @@ export const chatHandlers = [
     const previous = parentSequenceId
       ? findSequence(thread, parentSequenceId)?.assistant_message
       : undefined
-    const mockResponse = replyToChat(body, previous)
+    const attachedPage = pageForQuestion(body)
+    const focus = body.focus ?? attachedPage
+    const mockResponse = replyToChat({ ...body, focus }, previous)
     const references = body.references ?? []
 
     // アシスタントメッセージ保存（SSE の messageId と同じ ID を使うことで feedback API と整合）
@@ -520,7 +548,7 @@ export const chatHandlers = [
       content: body.message,
       sequence_id: sequenceId,
       parent_sequence_id: parentSequenceId,
-      ...(body.focus && { focus: body.focus }),
+      ...(focus && { focus }),
       references,
       trace_steps: [],
       citations: [],
@@ -640,6 +668,7 @@ export const chatHandlers = [
               siblingIndex: siblingSequenceIds.indexOf(sequenceId),
               siblingCount: siblingSequenceIds.length,
               siblingIds: siblingSequenceIds,
+              ...(attachedPage && { focus: attachedPage }),
             },
           })
 

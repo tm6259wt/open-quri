@@ -3,7 +3,12 @@ import { ErrorBoundary } from 'react-error-boundary'
 import { useParams } from 'react-router-dom'
 import ErrorCard from '@/components/ErrorCard'
 import ErrorFallback from '@/components/ErrorFallback'
-import { CircleButton, PassageAskButton, FocusChip } from '@/components/material/material-focus'
+import {
+  CircleButton,
+  PassageAskButton,
+  FocusChip,
+  PageInViewChip,
+} from '@/components/material/material-focus'
 import { MaterialScreen } from '@/components/screen/material/material-screen'
 import { Button } from '@/components/ui/button'
 import { AnnotationsPanel, useMaterialNotes } from '@/features/annotations'
@@ -39,7 +44,7 @@ function MaterialWorkspace({
   selection,
 }: Readonly<MaterialWorkspaceProps>) {
   const t = useTranslation()
-  const { focus, marked, drawing } = selection
+  const { focus, marked, drawing, pageInView } = selection
   const returnTo = viewer.currentPage && viewer.currentPage !== marked?.pageNumber ? marked : null
   const { chatOpen, toggleChat } = useLayoutStore()
   const isDesktop = useIsDesktop()
@@ -92,24 +97,28 @@ function MaterialWorkspace({
           {...chat}
           selectedFocus={focus}
           inputPrefix={
-            focus && (
+            focus ? (
               <FocusChip
                 focus={focus}
                 picture={selection.pictureOf(focus)}
                 onRemove={selection.clear}
               />
+            ) : (
+              pageInView !== null && (
+                <PageInViewChip
+                  page={pageInView}
+                  sharing={selection.sharing}
+                  onToggle={selection.toggleSharing}
+                  onChoose={() => {
+                    window.getSelection()?.removeAllRanges()
+                    selection.selectPage(pageInView, (done) => viewer.pagePicture(pageInView, done))
+                  }}
+                />
+              )
             )
           }
           placeholder={focus && !selection.asked ? t('material_passage_placeholder') : undefined}
-          emptyMessage={
-            focus && !selection.asked
-              ? t(
-                  focus.type === 'material_region'
-                    ? 'material_region_question'
-                    : 'material_passage_question'
-                )
-              : undefined
-          }
+          emptyMessage={focus && !selection.asked ? t(`${focus.type}_question`) : undefined}
           focusNavigation={
             viewer.focusPages === null
               ? undefined
@@ -157,8 +166,8 @@ function MaterialWorkspace({
                     mark: drawing ? undefined : marked,
                     drawing: drawing && {
                       ...drawing,
-                      onDraw: (region) => {
-                        drawing.onDraw(region)
+                      onDraw: (region, takePicture) => {
+                        drawing.onDraw(region, takePicture)
                         openChat(region.pageNumber)
                       },
                     },
@@ -254,6 +263,7 @@ function MaterialContent({ courseSlug, materialId }: { courseSlug: string; mater
       {(viewer) => (
         <MaterialChat
           passageHelpEnabled={material.passage_help_enabled === true}
+          pageInView={viewer.focusPages === null ? null : viewer.currentPage}
           materialId={materialId}
           courseSlug={courseSlug}
           lectureSlug={material.lecture_slug}

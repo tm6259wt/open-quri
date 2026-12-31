@@ -4,7 +4,10 @@ import { passageRange, selectedPassage, type PagePassage } from './pageText'
 import type { PageRegion, RegionDrawingProps } from './RegionDrawing'
 import './passage.css'
 
-export type PageMark = ({ kind: 'passage' } & PagePassage) | ({ kind: 'region' } & PageRegion)
+export type PageMark =
+  | { kind: 'page'; pageNumber: number }
+  | ({ kind: 'passage' } & PagePassage)
+  | ({ kind: 'region' } & PageRegion)
 
 export type PageSelectionProps = {
   /** 選択範囲の末尾に出す操作。省略時は文字選択を監視しない。 */
@@ -100,7 +103,7 @@ export function PageOverlay({
   const position = useRef<{ page: Element; x: number; y: number; visible: boolean } | null>(null)
   useLayoutEffect(() => {
     const container = root.current
-    if (!container || !pageNumber) return
+    if (!container || !pageNumber || (!box && !text)) return
     const page = container.querySelector(`[data-page-number="${pageNumber}"]`)
     if (!page) return
     const checkVisibility = () => {

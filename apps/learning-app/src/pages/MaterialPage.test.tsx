@@ -64,6 +64,8 @@ vi.mock('@/features/chat/hooks/useChatStream', () => ({
 const viewerHandle = vi.hoisted(() => ({
   goToPage: (() => true) as (page: number) => boolean,
   calls: [] as number[],
+  pagePicture: (() => {}) as (page: number, done: (picture: string) => void) => void,
+  cutOut: ((done) => done('data:image/png,cut')) as (done: (picture: string) => void) => void,
 }))
 
 vi.mock('@quri/material-viewer', async () => {
@@ -85,6 +87,8 @@ vi.mock('@quri/material-viewer', async () => {
     const [mountInitialPage] = React.useState(initialPage)
     const isNotebook = url.endsWith('.ipynb')
     React.useImperativeHandle(isNotebook ? undefined : ref, () => ({
+      pagePicture: (page: number, done: (picture: string) => void) =>
+        viewerHandle.pagePicture(page, done),
       goToPage: (page: number) => {
         viewerHandle.calls.push(page)
         return viewerHandle.goToPage(page)
@@ -110,11 +114,10 @@ vi.mock('@quri/material-viewer', async () => {
           'button',
           {
             onClick: () =>
-              drawing.onDraw({
-                pageNumber: 2,
-                box: { left: 0.1, top: 0.2, width: 0.3, height: 0.4 },
-                picture: 'data:image/png,cut',
-              }),
+              drawing.onDraw(
+                { pageNumber: 2, box: { left: 0.1, top: 0.2, width: 0.3, height: 0.4 } },
+                (done) => viewerHandle.cutOut(done)
+              ),
           },
           '囲む'
         ),
@@ -1027,6 +1030,8 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
   }
 
   beforeEach(() => {
+    viewerHandle.pagePicture = () => {}
+    viewerHandle.cutOut = (done) => done('data:image/png,cut')
     vi.clearAllMocks()
     vi.unstubAllGlobals()
     chatStream.confirmedThreadId = null
@@ -1041,7 +1046,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     useQuestionSettingStore.setState({ enabled: true })
   })
 
-  function renderWithQuestions() {
+  function renderWithQuestions(materialId?: string) {
     stubMatchMedia(true)
     mockApiGet.mockImplementation(async (url: string) =>
       mockResponse(
@@ -1050,8 +1055,190 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
           : null
       )
     )
-    renderMaterialPage()
+    return renderMaterialPage(undefined, materialId)
   }
+
+  it('表示中のページを札に出し、同じ番号を質問に添える', async () => {
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('observe-page-2'))
+    const chip = screen.getByText('p.2 を見ています')
+    expect(chip.closest('[aria-live],[role=status]')).toBeNull()
+    fireEvent.click(screen.getByText('observe-page-3'))
+    expect(screen.getByText('p.3 を見ています')).toBeVisible()
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'このページは何の話ですか？' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    const options = chatStream.sent.mock.calls[0][1]
+    expect(options.location).toEqual({
+      segments: [{ type: 'material', id: mockMaterial.id, page_number: 3 }],
+    })
+    expect(options.focus).toBeUndefined()
+    expect(options.onAnswerFinished).toBeUndefined()
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'chat_message_send',
+      expect.objectContaining({ has_page: false, has_page_in_view: true })
+    )
+  })
+
+  it('キーボードでページを伝えないようにすると別の教材でも送らず、再開できる', async () => {
+    const user = userEvent.setup()
+    const first = renderWithQuestions()
+    fireEvent.click(await screen.findByText('observe-page-2'))
+    const stop = screen.getByRole('button', { name: '見ているページを伝えない' })
+    stop.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByText('p.2 を見ています')).toBeNull()
+    first.unmount()
+    renderWithQuestions('another')
+    fireEvent.click(await screen.findByText('observe-page-3'))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'このページは？' } })
+    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    expect(chatStream.sent.mock.calls[0][1].location).toBeUndefined()
+    const share = screen.getByRole('button', { name: '見ているページを伝える' })
+    share.focus()
+    await user.keyboard(' ')
+    expect(screen.getByText('p.3 を見ています')).toBeVisible()
+  })
+
+  it('ページ全体を選んでスクロールしても選択が残り、空の質問と説明後の問いは選択につき一度だけ', async () => {
+    viewerHandle.pagePicture = (page, done) => done(`data:image/png,page${page}`)
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('observe-page-2'))
+    const user = userEvent.setup()
+    const stop = screen.getByRole('button', { name: '見ているページを伝えない' })
+    stop.focus()
+    await user.tab({ shift: true })
+    expect(screen.getByRole('button', { name: 'ページ全体を選ぶ' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(
+      screen.getByPlaceholderText('何が分からないかを書く（空のままでも送れます）')
+    ).toHaveFocus()
+    expect(screen.getByText('ページ全体')).toBeVisible()
+    expect(screen.getByRole('presentation')).toHaveAttribute('src', 'data:image/png,page2')
+    expect(screen.queryByText('p.2 を見ています')).toBeNull()
+    expect(screen.getByTestId('pdf-viewer')).toHaveAttribute(
+      'data-marked',
+      JSON.stringify({ kind: 'page', pageNumber: 2 })
+    )
+    fireEvent.click(screen.getByText('observe-page-3'))
+    expect(screen.getByText('p.2 に戻る')).toBeVisible()
+    const send = screen.getByRole('button', { name: '送信' })
+    fireEvent.click(send)
+    const focus = { type: 'material_page', material_id: mockMaterial.id, page_number: 2 }
+    expect(chatStream.sent).toHaveBeenCalledWith(
+      'このページの意味が分からないです。',
+      expect.objectContaining({ focus, onAnswerFinished: expect.any(Function) })
+    )
+    expect(chatStream.sent.mock.calls[0][1].location).toBeUndefined()
+    expect(JSON.stringify(chatStream.sent.mock.calls)).not.toContain('data:image')
+    expect(mockTrackEvent).toHaveBeenCalledWith(
+      'chat_message_send',
+      expect.objectContaining({ has_page: true, has_page_in_view: false })
+    )
+    fireEvent.click(send)
+    expect(chatStream.sent).toHaveBeenCalledOnce()
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'もう少し' } })
+    fireEvent.click(send)
+    expect(chatStream.sent.mock.calls[1][1].focus).toEqual(focus)
+    expect(chatStream.sent.mock.calls[1][1].onAnswerFinished).toBeUndefined()
+    fireEvent.click(screen.getByRole('button', { name: 'ページ全体を外す' }))
+    expect(screen.getByText('p.3 を見ています')).toBeVisible()
+  })
+
+  it('描いている途中のページを選ぶと、小さい絵だけが後から出る。別の物を選んだ後には出ない', async () => {
+    const pictures: ((picture: string) => void)[] = []
+    viewerHandle.pagePicture = (_page, done) => pictures.push(done)
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('observe-page-2'))
+    fireEvent.click(screen.getByRole('button', { name: 'ページ全体を選ぶ' }))
+    expect(screen.getByText('ページ全体')).toBeVisible()
+    expect(screen.queryByRole('presentation')).toBeNull()
+    act(() => pictures[0]('data:image/png,page2'))
+    expect(screen.getByRole('presentation')).toHaveAttribute('src', 'data:image/png,page2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'ページ全体を外す' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ページ全体を選ぶ' }))
+    fireEvent.click(screen.getByText('この文を聞く'))
+    act(() => pictures[1]('data:image/png,late'))
+    expect(screen.queryByRole('presentation')).toBeNull()
+  })
+
+  it('囲んだ所の絵が遅れて届いても、あとから選んだページ全体のまま変わらない', async () => {
+    const late: ((picture: string) => void)[] = []
+    viewerHandle.cutOut = (done) => late.push(done)
+    viewerHandle.pagePicture = (page, done) => done(`data:image/png,page${page}`)
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('observe-page-2'))
+    fireEvent.click(screen.getByRole('button', { name: '囲んで聞く' }))
+    fireEvent.click(screen.getByText('囲む'))
+    expect(screen.getByRole('button', { name: '囲んだ所を外す' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '囲んだ所を外す' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ページ全体を選ぶ' }))
+    act(() => late[0]('data:image/png,late'))
+    expect(screen.getByText('ページ全体')).toBeVisible()
+    expect(screen.getByRole('presentation')).toHaveAttribute('src', 'data:image/png,page2')
+  })
+
+  it('自動でページが付いたあとも、同じページを選ぶたびに空で送れる', async () => {
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('observe-page-3'))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ここは？' } })
+    const send = screen.getByRole('button', { name: '送信' })
+    fireEvent.click(send)
+    const focus = { type: 'material_page' as const, material_id: mockMaterial.id, page_number: 3 }
+    act(() =>
+      useChatStore.getState().setMessages('mock-request-token', [
+        { id: 'q', role: 'user', content: 'ここは？', timestamp: 1, focus },
+        { id: 'a', role: 'assistant', content: '説明', timestamp: 2 },
+      ])
+    )
+    for (const count of [2, 3]) {
+      fireEvent.click(screen.getByRole('button', { name: 'ページ全体を選ぶ' }))
+      expect(screen.queryByRole('presentation')).toBeNull()
+      fireEvent.click(send)
+      expect(chatStream.sent).toHaveBeenCalledTimes(count)
+      expect(chatStream.sent).toHaveBeenLastCalledWith(
+        'このページの意味が分からないです。',
+        expect.objectContaining({ focus, onAnswerFinished: expect.any(Function) })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'ページ全体を外す' }))
+    }
+  })
+
+  it('ページを伝えない間もページ全体を選べ、文を選ぶと入れ替わる', async () => {
+    renderWithQuestions()
+    fireEvent.click(await screen.findByText('observe-page-2'))
+    fireEvent.click(screen.getByRole('button', { name: '見ているページを伝えない' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ページ全体を選ぶ' }))
+    expect(screen.getByText('ページ全体')).toBeVisible()
+    fireEvent.click(screen.getByText('この文を聞く'))
+    expect(screen.queryByText('ページ全体')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '選んだ文を外す' }))
+    fireEvent.click(screen.getByRole('button', { name: '見ているページを伝える' }))
+    expect(screen.getByText('p.3 を見ています')).toBeVisible()
+  })
+
+  it('Notebook のセル番号はページとして表示も送信もしない', async () => {
+    stubMatchMedia(true)
+    mockApiGet.mockImplementation(async (url: string) =>
+      mockResponse(
+        url === '/v1/materials/{material_id}'
+          ? {
+              ...mockMaterial,
+              content_url: 'https://example.com/a.ipynb',
+              passage_help_enabled: true,
+            }
+          : null
+      )
+    )
+    renderMaterialPage()
+    fireEvent.click(await screen.findByText('observe-page-3'))
+    expect(screen.queryByText('ページ全体を選ぶ')).toBeNull()
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ここは？' } })
+    fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    expect(chatStream.sent.mock.calls[0][1].location).toBeUndefined()
+  })
 
   const region = {
     type: 'material_region' as const,
@@ -1094,7 +1281,7 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(screen.getByText('選択した文')).toBeVisible()
   })
 
-  it('履歴のページ番号を押すと枠を付けずにそのページへ移る', async () => {
+  it('履歴のページ番号を押すとそのページに移って全体を枠で囲む', async () => {
     useChatStore.setState({ threads: new Map() })
     await openStoredThread(
       {
@@ -1117,7 +1304,10 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
     expect(screen.queryByRole('img', { name: '囲んだ所' })).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: 'p.2' }))
     expect(viewerHandle.calls.at(-1)).toBe(2)
-    expect(screen.getByTestId('pdf-viewer')).toHaveAttribute('data-marked', 'null')
+    expect(screen.getByTestId('pdf-viewer')).toHaveAttribute(
+      'data-marked',
+      JSON.stringify({ kind: 'page', pageNumber: 2 })
+    )
   })
 
   it('履歴の囲んだ所には画像がなく、押すとそのページに枠を付ける', async () => {
@@ -1167,6 +1357,8 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
       'data:image/png,cut'
     )
     fireEvent.click(screen.getByRole('button', { name: '送信' }))
+    expect(chatStream.sent.mock.calls[0][1].location).toBeUndefined()
+    expect(screen.queryByText('ページ全体を選ぶ')).toBeNull()
     expect(chatStream.sent).toHaveBeenCalledWith(
       '囲んだ所の意味が分からないです。',
       expect.objectContaining({ focus: region })
@@ -1272,9 +1464,14 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
       await screen.findByTestId('pdf-viewer')
       expect(screen.queryByRole('button', { name: 'チャットの設定' })).toBeNull()
       expect(screen.queryByText('この文を聞く')).toBeNull()
+      fireEvent.click(screen.getByText('observe-page-2'))
+      expect(screen.queryByText('ページ全体を選ぶ')).toBeNull()
       expect(screen.queryByRole('button', { name: '囲んで聞く' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: '送信' }))
       expect(chatStream.sent).not.toHaveBeenCalled()
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ここは？' } })
+      fireEvent.click(screen.getByRole('button', { name: '送信' }))
+      expect(chatStream.sent.mock.calls[0][1].location).toBeUndefined()
     }
   )
 
@@ -1414,6 +1611,8 @@ describe('MaterialPage チャットのメッセージアクション結線', () 
       expect.objectContaining({ has_passage: true })
     )
     expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain('選択した文')
+    expect(chatStream.sent.mock.calls[0][1].location).toBeUndefined()
+    expect(screen.queryByText('ページ全体を選ぶ')).toBeNull()
     expect(chatStream.sent).toHaveBeenCalledWith(
       'この文の意味が分からないです。',
       expect.objectContaining({ focus })

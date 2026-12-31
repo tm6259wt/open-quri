@@ -142,6 +142,7 @@ export interface InstructorQuestionEntry {
 
 /** SSE の `data-sequence` と GET /v1/threads/{thread_id} の ChatMessage で同じ意味を持つ。 */
 export interface SequenceMetadata {
+  focus?: components['schemas']['MaterialPage']
   sequenceId: string
   parentSequenceId: string | null
   siblingIndex: number
@@ -427,6 +428,7 @@ export const useChatStore = create<ChatState>()((set) => ({
             ? message
             : {
                 ...message,
+                ...(index === lastUserIndex && metadata.focus && { focus: metadata.focus }),
                 sequenceId: metadata.sequenceId,
                 parentSequenceId: metadata.parentSequenceId,
                 siblingIndex: metadata.siblingIndex,

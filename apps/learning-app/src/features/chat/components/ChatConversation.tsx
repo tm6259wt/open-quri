@@ -799,7 +799,8 @@ export function ChatConversation({
                           key={msg.id}
                           message={msg}
                           quote={
-                            focus && !isSameFocus(focus, previous) ? (
+                            focus &&
+                            (focus.type === 'material_page' || !isSameFocus(focus, previous)) ? (
                               <FocusQuote focus={focus} navigation={focusNavigation} />
                             ) : null
                           }

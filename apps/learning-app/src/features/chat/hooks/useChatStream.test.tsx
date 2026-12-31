@@ -8,6 +8,8 @@ import { useChatStream } from './useChatStream'
 import { useChatStore } from '../stores/chatStore'
 import { PlatformProvider } from '@/lib/platform'
 
+const pageFocus = { type: 'material_page' as const, material_id: 'pdf', page_number: 2 }
+
 function TestWrapper({ children }: { children: ReactNode }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return (
@@ -223,6 +225,23 @@ describe('useChatStream', () => {
     await waitForStreamComplete('server-abc')
     expect(useChatStore.getState().threads.has('server-abc')).toBe(true)
     expect(useChatStore.getState().threads.has(requestId)).toBe(false)
+  })
+
+  it('表示中のページは送信だけに使い、サーバーが選ばなければ質問に残さない', async () => {
+    const location = { segments: [{ type: 'material' as const, id: 'pdf', page_number: 2 }] }
+    vi.spyOn(await import('../stores/chatStore'), 'generateId').mockReturnValue('req-location')
+    const fetchSpy = mockSSEFetch('req-location', 'srv-page', '答え')
+    const { result } = renderHook(() => useChatStream(), { wrapper: TestWrapper })
+    act(() => {
+      result.current.sendMessage('別の質問', { location })
+    })
+    const body = await getRequestBody(fetchSpy)
+    expect(body.location).toEqual(location)
+    expect(body).not.toHaveProperty('focus')
+    await waitForStreamComplete('srv-page')
+    const question = useChatStore.getState().threads.get('srv-page')!.messages[0]
+    expect(question).not.toHaveProperty('focus')
+    expect(question).not.toHaveProperty('location')
   })
 
   it('request_tokenがAPIリクエストに含まれる', async () => {
@@ -1916,10 +1935,11 @@ describe('useChatStream', () => {
 
     it('質問が保存されていたら、再読み込みしなくても続けられるよう、保存された会話を表示する', async () => {
       const entry = await sendAndLoseConnection(
-        threadWith([...before, saved('seq-2', 'user', 'q2')], 'seq-2')
+        threadWith([...before, { ...saved('seq-2', 'user', 'q2'), focus: pageFocus }], 'seq-2')
       )
 
       expect(entry.messages.map((message) => message.content)).toEqual(['q1', 'a1', 'q2'])
+      expect(entry.messages.map((m) => m.focus)).toEqual([undefined, undefined, pageFocus])
       expect(entry.messages.at(-1)?.sequenceId).toBe('seq-2')
       expect(entry.currentLeafSequenceId).toBe('seq-2')
       expect(entry.versionStateIsStale).toBe(false)
@@ -2066,6 +2086,37 @@ describe('useChatStream', () => {
         'data: [DONE]\n\n',
       ])
 
+    it('新しい会話でサーバーが付けたページを最初の質問だけに表示する', async () => {
+      const requestId = 'req-page'
+      vi.spyOn(await import('../stores/chatStore'), 'generateId').mockReturnValue(requestId)
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        streamWith('thread-page', requestId, [
+          {
+            type: 'data-sequence',
+            data: {
+              sequenceId: 'seq-page',
+              parentSequenceId: null,
+              siblingIndex: 0,
+              siblingCount: 1,
+              siblingIds: ['seq-page'],
+              focus: pageFocus,
+            },
+          },
+        ])
+      )
+      const { result } = renderHook(() => useChatStream(), { wrapper: TestWrapper })
+      act(() => {
+        result.current.sendMessage('このページは？')
+      })
+      await waitForStreamComplete('thread-page')
+      expect(
+        useChatStore
+          .getState()
+          .threads.get('thread-page')
+          ?.messages.map((m) => m.focus)
+      ).toEqual([pageFocus, undefined])
+    })
+
     it('送信したターンだけに sequence メタデータが付き、末端が更新される', async () => {
       const requestId = 'req-seq'
       vi.spyOn(await import('../stores/chatStore'), 'generateId').mockReturnValue(requestId)
@@ -2076,6 +2127,7 @@ describe('useChatStream', () => {
           {
             type: 'data-sequence',
             data: {
+              focus: pageFocus,
               sequenceId: 'seq-2',
               parentSequenceId: 'seq-1',
               siblingIndex: 0,
@@ -2101,6 +2153,12 @@ describe('useChatStream', () => {
           'seq-2',
           'seq-2',
         ])
+        expect(entry.messages.map((m) => m.focus)).toEqual([
+          undefined,
+          undefined,
+          pageFocus,
+          undefined,
+        ])
         expect(entry.messages[2].parentSequenceId).toBe('seq-1')
         expect(entry.currentLeafSequenceId).toBe('seq-2')
       })
@@ -2116,6 +2174,7 @@ describe('useChatStream', () => {
           {
             type: 'data-sequence',
             data: {
+              focus: pageFocus,
               sequenceId: 'seq-1b',
               parentSequenceId: null,
               siblingIndex: 1,
@@ -2142,6 +2201,7 @@ describe('useChatStream', () => {
         expect(entry.status).toBe('idle')
         // 楽観置換で残るのは編集後の1往復だけ。バージョン切替 UI の n / m をそのまま出せる
         const edited = entry.messages[entry.messages.length - 1]
+        expect(entry.messages.map((m) => m.focus)).toEqual([pageFocus, undefined])
         expect(edited.siblingIndex).toBe(1)
         expect(edited.siblingCount).toBe(2)
         expect(edited.siblingSequenceIds).toEqual(['seq-1', 'seq-1b'])

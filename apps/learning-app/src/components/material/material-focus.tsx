@@ -1,7 +1,8 @@
 import type { components } from '@quri/contracts/types'
-import { MessageCircleQuestion, PenLine, X } from 'lucide-react'
+import { Eye, EyeOff, MessageCircleQuestion, PenLine, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n/messages'
+import { cn } from '@/lib/utils'
 
 /** PDF の選択範囲から、送る前に質問を補えるよう入力欄へ移す。 */
 export function PassageAskButton({ text, onAsk }: { text: string; onAsk: () => void }) {
@@ -45,6 +46,71 @@ export function CircleButton({ drawing, onToggle }: { drawing: boolean; onToggle
   )
 }
 
+export function PageInViewChip({
+  page,
+  sharing,
+  onToggle,
+  onChoose,
+}: {
+  page: number
+  sharing: boolean
+  onToggle: () => void
+  onChoose: () => void
+}) {
+  const t = useTranslation()
+  return (
+    <div
+      className={cn(
+        'mb-2 flex w-fit max-w-full flex-wrap items-center text-sm text-secondary-foreground',
+        sharing ? 'rounded-2xl border border-dashed' : 'gap-1'
+      )}
+    >
+      {sharing ? (
+        <span className="flex items-center gap-1.5 py-1 ps-2 pe-1">
+          <Eye className="size-4 shrink-0" />
+          <bdi className="tabular-nums">
+            {t('material_page_in_view', { page: t('material_note_page', { page }) })}
+          </bdi>
+        </span>
+      ) : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="max-w-full whitespace-normal tap-target-y"
+          onClick={onToggle}
+        >
+          <EyeOff />
+          {t('material_page_share')}
+        </Button>
+      )}
+      <span className="flex max-w-full items-center">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="shrink whitespace-normal tap-target-y"
+          onClick={onChoose}
+        >
+          {t('material_page_choose')}
+        </Button>
+        {sharing && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="tap-target"
+            aria-label={t('material_page_stop_sharing')}
+            onClick={onToggle}
+          >
+            <X />
+          </Button>
+        )}
+      </span>
+    </div>
+  )
+}
+
 export function FocusChip({
   focus,
   picture,
@@ -65,20 +131,23 @@ export function FocusChip({
           {focus.text}
         </bdi>
       ) : (
-        <img
-          src={picture}
-          className="my-1 h-12 max-w-28 rounded object-contain"
-          alt={t('material_region')}
-        />
+        <>
+          {picture && (
+            <img
+              src={picture}
+              className="my-1 h-12 max-w-28 rounded object-contain"
+              alt={focus.type === 'material_page' ? '' : t('material_region')}
+            />
+          )}
+          {focus.type === 'material_page' && <span>{t('material_page_whole')}</span>}
+        </>
       )}
       <Button
         type="button"
         variant="ghost"
         size="icon-sm"
         className="tap-target"
-        aria-label={t(
-          focus.type === 'material_passage' ? 'material_passage_remove' : 'material_region_remove'
-        )}
+        aria-label={t(`${focus.type}_remove`)}
         onClick={onRemove}
       >
         <X />
