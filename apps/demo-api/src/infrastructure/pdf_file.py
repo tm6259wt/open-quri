@@ -64,13 +64,13 @@ def _png(image: Image.Image) -> PagePicture:
 def render_pdf_region(
     path: Path, page_number: int, box: PageBox
 ) -> tuple[PagePicture, PagePicture]:
-    """囲んだ所に枠を描いたページと、その所を拡大した絵を返す。回転を反映した後の画像で切り抜く。"""
+    """選んだ所に枠を描いたページと、その所を拡大した絵を返す。回転を反映した後の画像で切り抜く。"""
     source = _render(path, page_number, _REGION_SOURCE)
     page = source.copy()
     page.thumbnail((_REGION_PICTURE, _REGION_PICTURE), Image.Resampling.LANCZOS)
     _draw_frame(page, box)
 
-    # 拡大した絵にも枠を描いて外を薄くしないと、隣の物まで囲んだ所として説明する。
+    # 拡大した絵にも枠を描いて外を薄くしないと、隣の物まで選んだ所として説明する。
     inside = _pixels(box, source)
     enlarged = Image.blend(source, Image.new(source.mode, source.size, "white"), 0.6)
     enlarged.paste(source.crop(inside), inside[:2])
@@ -99,7 +99,7 @@ def _pixels(box: PageBox, image: Image.Image) -> tuple[int, int, int, int]:
 
 
 def _draw_frame(image: Image.Image, box: PageBox) -> None:
-    """範囲の外側に枠を描く。ページの端まで囲んだ辺は、消えないように端に描く。"""
+    """範囲の外側に枠を描く。ページの端に重なる辺は、消えないように端に描く。"""
     left, top, right, bottom = _pixels(box, image)
     stroke = max(1, round(max(image.size) / 320))
     ImageDraw.Draw(image).rounded_rectangle(

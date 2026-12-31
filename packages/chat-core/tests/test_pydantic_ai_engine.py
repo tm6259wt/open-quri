@@ -1786,7 +1786,7 @@ async def test_教材の問いがある説明だけ末尾に問いを添えて�
     assert answers == ["説明", "説明\n\n何が変わりますか？"]
 
 
-async def test_囲んだ所の画像は今回だけページと拡大の順に渡す():
+async def test_選んだ所の画像は今回だけページと拡大の順に渡す():
     from quri_chat_core.domain.value_objects.focus_view import RegionView
     from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
 
@@ -1798,6 +1798,8 @@ async def test_囲んだ所の画像は今回だけページと拡大の順に�
             p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)
         )
         assert "orange frame" in info.instructions
+        assert "circle" not in info.instructions.lower()
+        assert "囲ん" not in info.instructions
         assert "keyword_search" not in info.instructions
         assert info.function_tools == []
         thinking.append(info.model_request_parameters.thinking)
@@ -1819,9 +1821,9 @@ async def test_囲んだ所の画像は今回だけページと拡大の順に�
     async for _ in engine.stream_response("質問", history, focus_view=view):
         pass
     assert prompts == [
-        "Page: 2\nThe student circled a part of this page.\n\n[Student]\n以前",
+        "Page: 2\nThe student chose a part of this page.\n\n[Student]\n以前",
         [
-            "[What the student is looking at]\nMaterial: 教材\nPage: 2\nThe student circled a part of this page.\n\nTexts of the pages:\n--- p.2 ---\n本文",
+            "[What the student is looking at]\nMaterial: 教材\nPage: 2\nThe student chose a part of this page.\n\nTexts of the pages:\n--- p.2 ---\n本文",
             BinaryContent(data=b"page", media_type="image/png"),
             BinaryContent(data=b"crop", media_type="image/png"),
             "[Student]\n質問",
@@ -1830,7 +1832,7 @@ async def test_囲んだ所の画像は今回だけページと拡大の順に�
     assert thinking == ["medium"]
 
 
-async def test_囲んだ所の画像をモデルが拒んだら文字だけでは再送しない():
+async def test_選んだ所の画像をモデルが拒んだら文字だけでは再送しない():
     from quri_chat_core.domain.value_objects.focus_view import RegionView
     from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
 

@@ -1250,7 +1250,7 @@ class ChatRequest(BaseModel):
     focus: Annotated[
         MessageFocus | None,
         Field(
-            description="この質問の対象となる文、囲んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。"
+            description="この質問の対象となる文、選んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。"
         ),
     ] = None
     location: Annotated[
@@ -1287,7 +1287,7 @@ class ChatMessage(BaseModel):
     passage_question: Annotated[
         PassageQuestion | None,
         Field(
-            description="教材の文、囲んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。"
+            description="教材の文、選んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。"
         ),
     ] = None
     focus: Annotated[

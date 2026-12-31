@@ -122,6 +122,8 @@ def _model(replies, calls):
     def respond(messages, info):
         assert info.model_settings["max_tokens"] > 0
         assert "質問" in str(messages[0]) and "説明" in str(messages[1])
+        assert "circle" not in info.instructions.lower()
+        assert "囲ん" not in info.instructions
         calls.append(messages[-1].parts[0].content)
         reply = replies.pop(0)
         if isinstance(reply, Exception):
@@ -183,7 +185,7 @@ async def test_空白だけの出力を問いなしの判断にしない():
         await writer.write(view=_VIEW, question="質問", explanation="説明")
 
 
-async def test_囲んだ所について問いを作り照らす():
+async def test_選んだ所について問いを作り照らす():
     from quri_chat_core.domain.value_objects.focus_view import PagePicture, RegionView
     from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
 
@@ -199,7 +201,10 @@ async def test_囲んだ所について問いを作り照らす():
         await writer.write(view=view, question="質問", explanation="説明") == "何が変わりますか？"
     )
     assert len(calls) == 2
-    assert all("circled part" in task and "passage" not in task for task in calls)
+    for task in calls:
+        assert "chosen part" in task and "passage" not in task
+        assert "circle" not in task.lower()
+        assert "囲ん" not in task
 
 
 async def test_ページ全体の要点について問いを作り照らす():

@@ -18,7 +18,7 @@ from quri_chat_core.domain.value_objects.message_focus import (
 
 def describe_focus(focus: MessageFocus) -> str:
     if isinstance(focus, MaterialRegion):
-        return f"Page: {focus.page_number}\nThe student circled a part of this page."
+        return f"Page: {focus.page_number}\nThe student chose a part of this page."
     if isinstance(focus, MaterialPage):
         return f"Page: {focus.page_number}\nThe student asks about this page."
     if isinstance(focus, MaterialPassage):

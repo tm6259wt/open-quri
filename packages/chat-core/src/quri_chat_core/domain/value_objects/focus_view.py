@@ -32,7 +32,7 @@ class PassageView:
 
 @dataclass(frozen=True)
 class RegionView:
-    """囲んだ所は、ページ全体と拡大した画像の両方がないと説明できない。"""
+    """選んだ所は、ページ全体と拡大した画像の両方がないと説明できない。"""
 
     region: MaterialRegion
     material_title: str

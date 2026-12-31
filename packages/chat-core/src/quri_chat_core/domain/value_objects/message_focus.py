@@ -31,7 +31,7 @@ class PageBox:
 
 @dataclass(frozen=True)
 class MaterialRegion:
-    """学習者が教材で囲んだ所。"""
+    """学習者が教材で選んだ所。"""
 
     material_id: UUID
     page_number: int

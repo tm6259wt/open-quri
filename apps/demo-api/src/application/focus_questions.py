@@ -1,4 +1,4 @@
-"""文、囲んだ所、ページ全体の説明ごとに、教材の例で考える問いを一つ決める。"""
+"""文、選んだ所、ページ全体の説明ごとに、教材の例で考える問いを一つ決める。"""
 
 import asyncio
 from collections.abc import Callable
@@ -18,7 +18,7 @@ class QuestionGenerationError(Exception):
 
 
 class NotFocusExplanationError(Exception):
-    """文、囲んだ所、ページ全体への説明ではない。"""
+    """文、選んだ所、ページ全体への説明ではない。"""
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ class FocusQuestions:
 
         Raises:
             MessageNotFoundError: メッセージがない場合
-            NotFocusExplanationError: 文、囲んだ所、ページ全体への説明ではない場合
+            NotFocusExplanationError: 文、選んだ所、ページ全体への説明ではない場合
             FocusNotFoundError: 教材のページを読めない場合
             QuestionGenerationError: モデルから結果を得られなかった場合
         """

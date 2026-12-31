@@ -584,7 +584,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 教材の文、囲んだ所、またはページ全体の説明に、教材の例で考える問いを付ける
+         * 教材の文、選んだ所、またはページ全体の説明に、教材の例で考える問いを付ける
          * @description demo-api のみ。クラウド版にはこの API はない。
          *     説明のメッセージ ID を指定する。同じ説明には保存済みの結果を返す。
          */
@@ -1175,7 +1175,7 @@ export interface components {
             width: number;
             height: number;
         };
-        /** @description 学習者が教材のページで囲んだ所。図や表のように、文字として選べない所も指せる。 */
+        /** @description 学習者が教材のページで選んだ所。図や表のように、文字として選べない所も指せる。 */
         MaterialRegion: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -1244,7 +1244,7 @@ export interface components {
              * @default []
              */
             references: components["schemas"]["ContextReference"][];
-            /** @description この質問の対象となる文、囲んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。 */
+            /** @description この質問の対象となる文、選んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。 */
             focus?: components["schemas"]["MessageFocus"];
             /** @description 質問の送信時に見ていた場所。focus がないとき、表示中のページについての質問かを判断するために使う。location 自体は保存しない。 */
             location?: components["schemas"]["Location"];
@@ -1767,7 +1767,7 @@ export interface components {
              * @default []
              */
             citations: components["schemas"]["Citation"][];
-            /** @description 教材の文、囲んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。 */
+            /** @description 教材の文、選んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。 */
             passage_question?: components["schemas"]["PassageQuestion"];
             /** @description 学習者の質問にだけ付く。選択がない場合や古いサーバーからの応答では省略する。 */
             focus?: components["schemas"]["MessageFocus"];
@@ -3361,7 +3361,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 教材の文、囲んだ所、またはページ全体についての質問への回答ではない */
+            /** @description 教材の文、選んだ所、またはページ全体についての質問への回答ではない */
             409: {
                 headers: {
                     [name: string]: unknown;
