@@ -95,6 +95,16 @@ function pageAtCenter(root: HTMLElement, pages: Map<number, HTMLDivElement>) {
   return first
 }
 
+// 2px 未満の変化では並び直さない。前後のずれと丸めを合わせて、4px までは同じ幅とみなす
+const WIDTH_NOISE_PX = 4
+
+type ViewedPlace = PagePlace & { scrollTop: number; scrollLeft: number; clientWidth: number }
+
+function viewedPlace(root: HTMLElement, { page, x, y }: PagePlace): ViewedPlace {
+  const { scrollTop, scrollLeft, clientWidth } = root
+  return { page, x, y, scrollTop, scrollLeft, clientWidth }
+}
+
 /** スクロールバーへの押下だけは通す */
 function stopSelection(event: MouseEvent) {
   const container = event.currentTarget
@@ -256,16 +266,21 @@ export function PdfViewer(props: PdfViewerProps) {
   // 端に近いページは真ん中に置けない。移動した先は、次に動かすまで、そのページを見ていることにする
   const arrivalRef = useRef<{ page: number; scrollTop: number; pageWidth?: number } | null>(null)
   const markPlaceRef = useRef<MarkPlace | null>(null)
-  const viewedPlaceRef = useRef<PagePlace | null>(null)
+  // 真ん中に見えている所。読む人が動かしたときだけ覚え直すので、小さくしてから戻しても同じ所に戻る
+  const viewedRef = useRef<ViewedPlace | null>(null)
   const reportPage = useCallback(() => {
     const root = ioRootRef.current
     if (!root?.clientHeight || !pageWidth || !pageDims || pendingRestorePageRef.current != null)
       return
+    const viewed = viewedRef.current
+    // 枠の幅が変わってからページが並び直すまでは、見ている所がずれて見える。並び直すと、また呼ばれる
+    if (viewed && Math.abs(root.clientWidth - viewed.clientWidth) > WIDTH_NOISE_PX) return
     const arrival = arrivalRef.current
     const stayed = arrival?.scrollTop === root.scrollTop && arrival.pageWidth === pageWidth
     if (!stayed) arrivalRef.current = null
     const page = stayed ? arrival.page : pageAtCenter(root, pageRefs.current)
-    viewedPlaceRef.current = placeAtCenter(root, pageRefs.current.get(page)!)
+    if (viewed?.scrollTop !== root.scrollTop || viewed.scrollLeft !== root.scrollLeft)
+      viewedRef.current = viewedPlace(root, placeAtCenter(root, pageRefs.current.get(page)!))
     if (page === lastReportedPage.current) return
     lastReportedPage.current = page
     onPageChange(page)
@@ -275,24 +290,22 @@ export function PdfViewer(props: PdfViewerProps) {
   // 幅が変わると同じスクロール位置に別の所が来るので、見えていた印か、真ん中に見えていた所を真ん中に戻す
   useLayoutEffect(() => {
     const root = ioRootRef.current
-    if (!root || shownWidthRef.current === pageWidth) return
+    const resized = shownWidthRef.current !== pageWidth
     shownWidthRef.current = pageWidth
-    if (!pageWidth) return
-    const mark = markPlaceRef.current
-    if (mark?.visible) {
-      centerPlace(root, mark)
-      return
-    }
-    const viewed = viewedPlaceRef.current
     const page = lastReportedPage.current
-    if (!viewed || page == null) return
+    if (!root || !pageWidth || page == null) return
+    const mark = markPlaceRef.current?.visible ? markPlaceRef.current : null
+    const place = mark ?? viewedRef.current
+    viewedRef.current = null
+    if (!resized || !place) return
     const atTop = page === 1 && root.scrollTop <= 0
-    centerPlace(root, viewed)
+    centerPlace(root, place)
     // 先頭では、はじめの行を見せたままにする
-    if (atTop) root.scrollTop = 0
-    if (pageAtCenter(root, pageRefs.current) !== page)
+    if (atTop && !mark) root.scrollTop = 0
+    viewedRef.current = viewedPlace(root, place)
+    if (!mark && pageAtCenter(root, pageRefs.current) !== page)
       arrivalRef.current = { page, scrollTop: root.scrollTop, pageWidth }
-  }, [pageWidth])
+  }, [pageWidth, containerSize])
 
   useLayoutEffect(reportPage, [reportPage, containerSize])
 
@@ -437,6 +450,7 @@ export function PdfViewer(props: PdfViewerProps) {
           }
         }
         arrivalRef.current = { page, scrollTop: root.scrollTop, pageWidth }
+        viewedRef.current = null
         // 端に近いページへの移動では、スクロールの位置が変わらず通知も来ないことがある
         reportPage()
         return true
@@ -482,7 +496,7 @@ export function PdfViewer(props: PdfViewerProps) {
     onLoadSuccess?.(count)
     if (mode === 'full') {
       lastReportedPage.current = null
-      viewedPlaceRef.current = null
+      viewedRef.current = null
       latestRatio.current.clear()
       setVisiblePages(new Set())
       // getViewport は画像デコードや canvas 描画を伴わないので全ページ分を一括で取る（issue #1227）

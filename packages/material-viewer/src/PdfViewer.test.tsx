@@ -477,6 +477,7 @@ describe('PdfViewer', () => {
     const inRange = (value: number) =>
       Math.max(0, Math.min(value, (root.scrollHeight || Infinity) - root.clientHeight))
     Object.defineProperties(root, {
+      clientWidth: { value: 800, configurable: true },
       clientHeight: { value: height, configurable: true },
       scrollHeight: { get: () => pages.length * stride(), configurable: true },
       scrollTop: {
@@ -489,7 +490,8 @@ describe('PdfViewer', () => {
     pages.forEach((page, i) => {
       vi.spyOn(page, 'getBoundingClientRect').mockImplementation(() => {
         const width = parseFloat(page.style.width)
-        const left = Math.max(0, (800 - width) / 2) - root.scrollLeft
+        const view = root.getBoundingClientRect().width
+        const left = Math.max(0, (view - width) / 2) - root.scrollLeft
         return new DOMRect(left, i * stride() - root.scrollTop, width, stride() - 16)
       })
     })
@@ -576,6 +578,65 @@ describe('PdfViewer', () => {
       expect(onPageChange.mock.calls).toEqual([[4]])
     }
   )
+
+  it('真ん中に置けないほど小さくしてから戻しても、見ていた所に戻る', async () => {
+    const props = { ...defaultProps, mode: 'full' as const }
+    const { rerender } = render(<PdfViewer {...props} zoom={3} />, { wrapper: Wrapper })
+    await waitForPagesReady(5)
+    const root = layoutPages(400, 0)
+    const page = document.querySelector('[data-page-number="5"]')!
+    root.scrollTop = page.getBoundingClientRect().top + 2000
+    root.scrollLeft = 1200
+    fireEvent.scroll(root)
+    const { x, y } = centerOn(5, root)
+    for (const zoom of [0.25, 3]) {
+      rerender(<PdfViewer {...props} zoom={zoom} />)
+      fireEvent.scroll(root)
+    }
+    expect(centerOn(5, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
+  })
+
+  it('枠の幅だけが先に変わった間の位置を、見ている所と取り違えない', async () => {
+    render(<PdfViewer {...defaultProps} mode="full" zoom={3} />, { wrapper: Wrapper })
+    await waitForPagesReady(5)
+    const root = layoutPages(400, 3000)
+    root.scrollLeft = 1200
+    fireEvent.scroll(root)
+    const { x, y } = centerOn(1, root)
+    // チャットを閉じると枠が先に広がり、ブラウザが右端に合わせて横の位置を詰める
+    Object.defineProperty(root, 'clientWidth', { value: 1200, configurable: true })
+    root.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 400)
+    root.scrollLeft = 1100
+    fireEvent.scroll(root)
+    resizeContainer(1200, 400)
+    expect(centerOn(1, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
+    root.scrollLeft += 300
+    fireEvent.scroll(root)
+    const moved = centerOn(1, root)
+    resizeContainer(1000, 400)
+    expect(centerOn(1, root).x).toBeCloseTo(moved.x, 5)
+  })
+
+  it('スマホを横にして幅と高さが一緒に変わっても、途中で別のページを知らせない', async () => {
+    const onPageChange = vi.fn()
+    render(<PdfViewer {...defaultProps} mode="full" onPageChange={onPageChange} />, {
+      wrapper: Wrapper,
+    })
+    await waitForPagesReady(5)
+    const root = layoutPages(400, 0)
+    const page = document.querySelector('[data-page-number="3"]')!
+    root.scrollTop = page.getBoundingClientRect().top + 900
+    fireEvent.scroll(root)
+    const { x, y } = centerOn(3, root)
+    // 枠が先に変わり、ページはまだ前の幅のまま。真ん中には次のページが来ている
+    Object.defineProperty(root, 'clientWidth', { value: 1200, configurable: true })
+    Object.defineProperty(root, 'clientHeight', { value: 900, configurable: true })
+    root.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 900)
+    fireEvent.scroll(root)
+    resizeContainer(1200, 900)
+    expect(onPageChange.mock.calls).toEqual([[3]])
+    expect(centerOn(3, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
+  })
 
   it('端に近くて真ん中に置けない倍率に変えても、次に動かすまでは同じページを知らせる', async () => {
     const onPageChange = vi.fn()
@@ -1418,6 +1479,22 @@ describe('PdfViewer', () => {
       const { x, y } = centerOn(4, root)
       resizeContainer(800)
       expect(centerOn(4, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
+    })
+
+    it('枠の幅が変わっている途中に移っても、移った先に留まる', async () => {
+      const { ref, onPageChange } = renderFull()
+      await waitForPagesReady(5)
+      const root = layoutPages(400, 3000)
+      fireEvent.scroll(root)
+      Object.defineProperty(root, 'clientWidth', { value: 600, configurable: true })
+      root.getBoundingClientRect = () => new DOMRect(0, 0, 600, 400)
+      const box = { left: 0.4, top: 0.4, width: 0.2, height: 0.2 }
+      act(() => {
+        expect(ref.current!.goToPage(5, { kind: 'region', box })).toBe(true)
+      })
+      resizeContainer(600, 400)
+      expect(centerOn(5, root)).toEqual({ x: 0.5, y: expect.closeTo(0.5, 5) })
+      expect(onPageChange.mock.calls).toEqual([[3], [5]])
     })
 
     it('端に近くて真ん中に置けないページへ移っても、次に動かすまではそのページを知らせる', async () => {
