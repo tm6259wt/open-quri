@@ -754,6 +754,34 @@ async def test_機能が無効か選択済みなら見分けない(
         assert fake_engine.focus_view.page.page_number == 4
 
 
+async def test_AIが前の仕事を終えるまで待たされても見分ける(client, ids, monkeypatch):
+    from quri_chat_core.application.page_question_sorter import PageSortResult
+
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    waited = 0
+
+    async def sort_after_busy(*_args):
+        nonlocal waited
+        waited = 8
+        await asyncio.sleep(0.01)
+        return PageSortResult("page")
+
+    # 8 秒を本当には待たず、時計だけを進める
+    monkeypatch.setattr(loop, "time", lambda: real_time() + waited)
+    material_id = ids["slides.pdf"]
+    with patch("src.main.PydanticAIPageQuestionSorter.sort", side_effect=sort_after_busy):
+        response = await client.post(
+            "/v1/chat",
+            json={
+                "request_token": str(uuid4()),
+                "message": "このページは？",
+                "location": _location(material_id),
+            },
+        )
+    assert _sequence(response)["focus"]["page_number"] == 3
+
+
 @pytest.mark.parametrize("hang", [True, False])
 async def test_見分けが失敗しても選択なしで回答する(
     client, ids, fake_engine, hang, monkeypatch, caplog
