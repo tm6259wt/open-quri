@@ -10,7 +10,11 @@ it('札を外すと選んだ文の強調も消える', () => {
   vi.stubGlobal('CSS', { highlights })
   vi.stubGlobal('Highlight', class {})
   try {
-    const props = { root: { current: root }, renderPassageAction: () => null }
+    const props = {
+      root: { current: root },
+      markPlaceRef: { current: null },
+      renderPassageAction: () => null,
+    }
     const { rerender } = render(
       <PageOverlay {...props} mark={{ kind: 'passage', pageNumber: 1, text: '選んだ文' }} />
     )

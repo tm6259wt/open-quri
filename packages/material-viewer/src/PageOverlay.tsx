@@ -24,6 +24,27 @@ export function centerPoint(container: HTMLElement, x: number, y: number) {
   container.scrollLeft += x - view.left - view.width / 2
 }
 
+/** ページの幅と高さに対する割合で表した所。文字層の描き直しを待たずに、大きさの変わったページでも同じ所を指せる */
+export type PagePlace = { page: Element; x: number; y: number }
+export type MarkPlace = PagePlace & { visible: boolean }
+
+export function centerPlace(container: HTMLElement, { page, x, y }: PagePlace) {
+  const bounds = page.getBoundingClientRect()
+  centerPoint(container, bounds.left + bounds.width * x, bounds.top + bounds.height * y)
+}
+
+/** 表示領域の真ん中が、ページのどこに当たるか。ページの外なら、いちばん近い端 */
+export function placeAtCenter(container: HTMLElement, page: Element): PagePlace {
+  const view = container.getBoundingClientRect()
+  const bounds = page.getBoundingClientRect()
+  const ratio = (length: number, whole: number) => Math.min(1, Math.max(0, length / whole))
+  return {
+    page,
+    x: ratio(view.left + view.width / 2 - bounds.left, bounds.width),
+    y: ratio(view.top + view.height / 2 - bounds.top, bounds.height),
+  }
+}
+
 type Anchor = { page: HTMLElement; selection: PagePassage; rect: DOMRect }
 
 function selectionAnchor(root: HTMLElement): Anchor | null {
@@ -42,10 +63,14 @@ function selectionAnchor(root: HTMLElement): Anchor | null {
 
 export function PageOverlay({
   root,
-  pageWidth,
   mark,
+  markPlaceRef,
   renderPassageAction,
-}: PageSelectionProps & { root: RefObject<HTMLDivElement | null>; pageWidth?: number }) {
+}: PageSelectionProps & {
+  root: RefObject<HTMLDivElement | null>
+  /** 印のある所。印がなければ null */
+  markPlaceRef: RefObject<MarkPlace | null>
+}) {
   const enabled = !!renderPassageAction
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const action = useRef<HTMLDivElement>(null)
@@ -101,14 +126,13 @@ export function PageOverlay({
   const text = passage?.text
   const occurrence = passage?.occurrence
   const box = mark?.kind === 'region' ? mark.box : null
-  const position = useRef<{ page: Element; x: number; y: number; visible: boolean } | null>(null)
   useLayoutEffect(() => {
     const container = root.current
     if (!container || !pageNumber || (!box && !text)) return
     const page = container.querySelector(`[data-page-number="${pageNumber}"]`)
     if (!page) return
     const checkVisibility = () => {
-      const point = position.current
+      const point = markPlaceRef.current
       if (!point) return
       const bounds = page.getBoundingClientRect()
       const view = container.getBoundingClientRect()
@@ -118,7 +142,7 @@ export function PageOverlay({
     }
     const update = () => {
       if (box) {
-        position.current = {
+        markPlaceRef.current = {
           page,
           x: box.left + box.width / 2,
           y: box.top + box.height / 2,
@@ -137,7 +161,7 @@ export function PageOverlay({
       if (!bounds.height || !bounds.width) return
       const rect = range.getBoundingClientRect()
       if (!rect.height) return
-      position.current = {
+      markPlaceRef.current = {
         page,
         x: (rect.left + rect.width / 2 - bounds.left) / bounds.width,
         y: (rect.top + rect.height / 2 - bounds.top) / bounds.height,
@@ -151,28 +175,12 @@ export function PageOverlay({
     container.addEventListener('scroll', checkVisibility)
     return () => {
       page.classList.remove('quri-marked-page')
-      position.current = null
+      markPlaceRef.current = null
       container.removeEventListener('scroll', checkVisibility)
       observer.disconnect()
       globalThis.CSS?.highlights?.delete('quri-passage')
     }
-  }, [root, pageNumber, text, occurrence, box])
-
-  const previousWidth = useRef(pageWidth)
-  // 文字層は遅れて描き直されるので、変更前の文の位置を新しいページ枠に当てはめる。
-  useLayoutEffect(() => {
-    if (previousWidth.current === pageWidth) return
-    previousWidth.current = pageWidth
-    const point = position.current
-    const container = root.current
-    if (!container || !point?.visible) return
-    const bounds = point.page.getBoundingClientRect()
-    centerPoint(
-      container,
-      bounds.left + bounds.width * point.x,
-      bounds.top + bounds.height * point.y
-    )
-  }, [root, pageWidth])
+  }, [root, pageNumber, text, occurrence, box, markPlaceRef])
 
   return anchor && renderPassageAction
     ? createPortal(
