@@ -46,10 +46,10 @@ let scrollIntoViewCalls: Array<{ target: Element; arg: unknown }> = []
 // 観測中の ResizeObserver。テストの途中でコンテナの幅を変えるときに使う
 const observedResizes = new Set<{ observer: ResizeObserver; target: Element }>()
 
-function resizeContainer(width: number) {
+function resizeContainer(width: number, height = 1200) {
   act(() => {
     for (const { observer, target } of [...observedResizes]) {
-      const entry = { target, contentRect: { width, height: 1200 } }
+      const entry = { target, contentRect: { width, height } }
       ;(observer as unknown as { cb: ResizeObserverCallback }).cb(
         [entry as unknown as ResizeObserverEntry],
         observer
@@ -466,37 +466,84 @@ describe('PdfViewer', () => {
     expect(screen.queryByLabelText('次のページへ移動')).not.toBeInTheDocument()
   })
 
-  // --- IntersectionObserver によるページ観測 ---
+  // jsdom にはレイアウトがないため、高さは描画された枠から取り、ページ間を 16px とする。
+  function layoutPages(height: number, scrollTop: number) {
+    const doc = screen.getByTestId('pdf-document')
+    const root = doc.parentElement!
+    const pages = Array.from(doc.querySelectorAll<HTMLElement>('[data-page-number]'))
+    const stride = () => parseFloat(pages[0].style.height) + 16
+    Object.defineProperties(root, {
+      clientHeight: { value: height, configurable: true },
+      scrollHeight: { get: () => pages.length * stride(), configurable: true },
+    })
+    pages.forEach((page, i) => {
+      vi.spyOn(page, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(0, i * stride() - root.scrollTop, 800, stride() - 16)
+      )
+    })
+    root.scrollTop = scrollTop
+    return root
+  }
 
-  it('フルモードで最も見えているページ番号を onPageChange に通知する', async () => {
+  it.each([
+    [1580, 0],
+    [1000, 282],
+  ])(
+    '高さ %i で複数ページが全部見えているときは中央のページだけを知らせる',
+    async (height, scrollTop) => {
+      const onPageChange = vi.fn()
+      render(<PdfViewer {...defaultProps} mode="full" zoom={0.25} onPageChange={onPageChange} />, {
+        wrapper: Wrapper,
+      })
+      await waitForPagesReady(5)
+      const root = layoutPages(height, scrollTop)
+      fireEvent.scroll(root)
+      fireEvent.scroll(root)
+      expect(onPageChange.mock.calls).toEqual([[3]])
+    }
+  )
+
+  it('ページ間を 2px スクロールすると、中央に近い側に切り替わる', async () => {
     const onPageChange = vi.fn()
-    render(<PdfViewer {...defaultProps} mode="full" totalPages={5} onPageChange={onPageChange} />, {
+    render(<PdfViewer {...defaultProps} mode="full" zoom={0.25} onPageChange={onPageChange} />, {
       wrapper: Wrapper,
     })
+    await waitForPagesReady(5)
+    const root = layoutPages(1000, 123)
+    fireEvent.scroll(root)
+    root.scrollTop += 2
+    fireEvent.scroll(root)
+    expect(onPageChange.mock.calls).toEqual([[2], [3]])
+  })
 
-    // ページ描画完了（再レンダー後）を待つ
-    await waitFor(() => {
-      expect(document.querySelectorAll('[data-page-number]').length).toBe(5)
+  it('上下端では中央に別のページがあっても先頭と最終ページを知らせる', async () => {
+    const onPageChange = vi.fn()
+    render(<PdfViewer {...defaultProps} mode="full" zoom={0.25} onPageChange={onPageChange} />, {
+      wrapper: Wrapper,
     })
-    const pageWrappers = document.querySelectorAll('[data-page-number]')
+    await waitForPagesReady(5)
+    const root = layoutPages(1000, 0)
+    fireEvent.scroll(root)
+    // 端数の倍率では、いちばん下まで送っても整数の高さに 1px 近く届かない
+    root.scrollTop = root.scrollHeight - root.clientHeight - 0.6
+    fireEvent.scroll(root)
+    expect(onPageChange.mock.calls).toEqual([[1], [5]])
+  })
 
-    // ページ 3 が一番見えている（ratio 最大）という intersection をエミュレート
-    const entries = Array.from(pageWrappers).map((el, i) => ({
-      target: el,
-      isIntersecting: true,
-      intersectionRatio: i === 2 ? 0.9 : 0.1,
-      boundingClientRect: {} as DOMRectReadOnly,
-      intersectionRect: {} as DOMRectReadOnly,
-      rootBounds: null,
-      time: 0,
-    })) as IntersectionObserverEntry[]
-
-    act(() => {
-      ioCallback!(entries, {} as IntersectionObserver)
-    })
-
-    // IO コールバックは同期的に onPageChange を呼ぶ
-    expect(onPageChange).toHaveBeenCalledWith(3)
+  it('初回の寸法確定と倍率・幅・高さの変更で中央のページを知らせる', async () => {
+    mockPdfConfig.resizeContentRect = null
+    const onPageChange = vi.fn()
+    const props = { ...defaultProps, mode: 'full' as const, onPageChange }
+    const { rerender } = render(<PdfViewer {...props} zoom={0.25} />, { wrapper: Wrapper })
+    await waitForPagesReady(5)
+    const root = layoutPages(1000, 282)
+    resizeContainer(800, 1000)
+    expect(onPageChange.mock.calls).toEqual([[3]])
+    rerender(<PdfViewer {...props} zoom={0.5} />)
+    resizeContainer(400, 1000)
+    Object.defineProperty(root, 'clientHeight', { value: 500 })
+    resizeContainer(400, 500)
+    expect(onPageChange.mock.calls).toEqual([[3], [2], [3], [2]])
   })
 
   it('フルモードのアンマウント時に IntersectionObserver が disconnect される', async () => {
@@ -529,6 +576,7 @@ describe('PdfViewer', () => {
       expect(document.querySelectorAll('[data-page-number]').length).toBe(1)
     })
 
+    layoutPages(1000, 0)
     // 唯一のページが見えていれば onPageChange(1) を通知する
     const wrapper = document.querySelector('[data-page-number="1"]')!
     act(() => {
@@ -806,18 +854,48 @@ describe('PdfViewer', () => {
   // --- initialPage による復元（issue #1211: リロード後も閲覧していたページを保持） ---
 
   describe('フルモードの initialPage 復元', () => {
-    it('initialPage を渡すと対象ページのラッパへ instant スクロールで復元する', async () => {
-      render(<PdfViewer {...defaultProps} mode="full" totalPages={5} initialPage={3} />, {
-        wrapper: Wrapper,
-      })
+    it.each([
+      [0.25, 'center'],
+      [2, 'start'],
+    ] as const)('倍率 %s で収まるページは中央、長いページは先頭に復元する', async (zoom, block) => {
+      mockPdfConfig.resizeContentRect = null
+      render(
+        <PdfViewer {...defaultProps} mode="full" totalPages={5} initialPage={3} zoom={zoom} />,
+        {
+          wrapper: Wrapper,
+        }
+      )
 
       await waitForPagesReady(5)
 
+      layoutPages(1000, 0)
+      resizeContainer(800, 1000)
       const target = document.querySelector('[data-page-number="3"]')
       expect(scrollIntoViewCalls).toHaveLength(1)
       expect(scrollIntoViewCalls[0].target).toBe(target)
       // smooth は途中ページの IO を余計に発火させるため instant（auto）を使う
-      expect(scrollIntoViewCalls[0].arg).toEqual({ block: 'start', behavior: 'auto' })
+      expect(scrollIntoViewCalls[0].arg).toEqual({ block, behavior: 'auto' })
+    })
+
+    it('端に近くて真ん中に置けないページを復元しても、そのページを知らせる', async () => {
+      const onPageChange = vi.fn()
+      render(
+        <PdfViewer
+          {...defaultProps}
+          mode="full"
+          initialPage={2}
+          zoom={0.25}
+          onPageChange={onPageChange}
+        />,
+        { wrapper: Wrapper }
+      )
+      await waitForPagesReady(5)
+      layoutPages(1000, 0)
+      const page2 = document.querySelector('[data-page-number="2"]')!
+      act(() => {
+        ioCallback!([ioEntry(page2, 1)], {} as IntersectionObserver)
+      })
+      expect(onPageChange.mock.calls).toEqual([[2]])
     })
 
     it('保存値が総ページ数を超える場合は最終ページにクランプして復元する', async () => {
@@ -841,6 +919,7 @@ describe('PdfViewer', () => {
       await waitForPagesReady(5)
 
       expect(scrollIntoViewCalls).toHaveLength(0)
+      layoutPages(1000, 0)
       const page1 = document.querySelector('[data-page-number="1"]')!
       act(() => {
         ioCallback!([ioEntry(page1, 1)], {} as IntersectionObserver)
@@ -864,6 +943,7 @@ describe('PdfViewer', () => {
       await waitForPagesReady(5)
 
       expect(scrollIntoViewCalls).toHaveLength(0)
+      layoutPages(1000, 0)
       const page1 = document.querySelector('[data-page-number="1"]')!
       act(() => {
         ioCallback!([ioEntry(page1, 1)], {} as IntersectionObserver)
@@ -872,8 +952,6 @@ describe('PdfViewer', () => {
     })
 
     it('initialPage が整数でない場合は復元せず、IO 観測の通知も抑止しない', async () => {
-      // ラッパ不在で偶然スクロールされなかった経路と区別するため、ロード前の通知で検証する
-      mockPdfConfig.deferLoad = true
       const onPageChange = vi.fn()
       render(
         <PdfViewer
@@ -886,24 +964,15 @@ describe('PdfViewer', () => {
         { wrapper: Wrapper }
       )
 
-      await waitFor(() => {
-        expect(ioCallback).not.toBeNull()
-        // triggerLoad は ioCallback より 1 コミット遅れて設定されるため両方を待つ
-        expect(typeof mockPdfConfig.triggerLoad).toBe('function')
-      })
+      await waitForPagesReady(5)
 
-      const detached = document.createElement('div')
-      detached.dataset.pageNumber = '1'
+      expect(scrollIntoViewCalls).toHaveLength(0)
+      layoutPages(1000, 0)
+      const page1 = document.querySelector('[data-page-number="1"]')!
       act(() => {
-        ioCallback!([ioEntry(detached, 1)], {} as IntersectionObserver)
+        ioCallback!([ioEntry(page1, 1)], {} as IntersectionObserver)
       })
       expect(onPageChange).toHaveBeenCalledWith(1)
-
-      act(() => {
-        mockPdfConfig.triggerLoad!()
-      })
-      await waitForPagesReady(5)
-      expect(scrollIntoViewCalls).toHaveLength(0)
     })
 
     it('復元先の可視を IO が観測するまで onPageChange に流さず、観測後は流れる', async () => {
@@ -944,6 +1013,11 @@ describe('PdfViewer', () => {
       })
       expect(onPageChange).not.toHaveBeenCalled()
 
+      const root = layoutPages(1000, 1216)
+      fireEvent.scroll(root)
+      expect(onPageChange).not.toHaveBeenCalled()
+      root.scrollTop = 2 * 1216
+
       // スクロール前の観測が後から届くことがあるため、復元先の可視を含まないバッチは通知しない
       const page1 = document.querySelector('[data-page-number="1"]')!
       act(() => {
@@ -958,6 +1032,7 @@ describe('PdfViewer', () => {
       })
       expect(onPageChange).toHaveBeenCalledWith(3)
 
+      root.scrollTop = 3 * 1216
       // 以降の観測は通常どおり通知される（保存が止まったままにならない）
       const page4 = document.querySelector('[data-page-number="4"]')!
       act(() => {
@@ -1206,9 +1281,27 @@ describe('PdfViewer', () => {
       expect(root.scrollTop).toBe(500)
     })
 
-    it('文があれば表示範囲の中央へ、見つからなければページ先頭へ移動する', async () => {
-      const { ref } = renderFull()
+    it('端に近くて真ん中に置けないページへ移っても、次に動かすまではそのページを知らせる', async () => {
+      const onPageChange = vi.fn()
+      const { ref } = renderFull({ zoom: 0.25, onPageChange })
       await waitForPagesReady(5)
+      const root = layoutPages(1000, 0)
+      fireEvent.scroll(root)
+      act(() => {
+        expect(ref.current!.goToPage(2)).toBe(true)
+      })
+      expect(onPageChange.mock.calls).toEqual([[1], [2]])
+      root.scrollTop = 200
+      fireEvent.scroll(root)
+      root.scrollTop = 0
+      fireEvent.scroll(root)
+      expect(onPageChange.mock.calls).toEqual([[1], [2], [3], [1]])
+    })
+
+    it('文があれば表示範囲の中央へ、見つからなければページ全体を中央に置く', async () => {
+      const { ref } = renderFull({ zoom: 0.25 })
+      await waitForPagesReady(5)
+      layoutPages(400, 0)
       const page = document.querySelector('[data-page-number="3"]')!
       const root = page.closest('.overflow-auto')!
       root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400)
@@ -1217,12 +1310,15 @@ describe('PdfViewer', () => {
       ref.current!.goToPage(3, { kind: 'passage', text: '選択' })
       expect(root.scrollTop).toBe(710)
       ref.current!.goToPage(3, { text: '別の文' })
-      expect(scrollIntoViewCalls.map(({ target }) => target)).toEqual([page])
+      expect(scrollIntoViewCalls).toEqual([
+        { target: page, arg: { block: 'center', behavior: 'auto' } },
+      ])
     })
 
-    it('描画後に指定ページのラッパへ instant スクロールし true を返す', async () => {
-      const { ref } = renderFull()
+    it('印のない移動では収まるページを中央に置く', async () => {
+      const { ref } = renderFull({ zoom: 0.25 })
       await waitForPagesReady(5)
+      layoutPages(1000, 0)
 
       let moved: boolean | undefined
       act(() => {
@@ -1232,7 +1328,7 @@ describe('PdfViewer', () => {
       expect(moved).toBe(true)
       expect(scrollIntoViewCalls).toHaveLength(1)
       expect(scrollIntoViewCalls[0].target).toBe(document.querySelector('[data-page-number="3"]'))
-      expect(scrollIntoViewCalls[0].arg).toEqual({ block: 'start', behavior: 'auto' })
+      expect(scrollIntoViewCalls[0].arg).toEqual({ block: 'center', behavior: 'auto' })
     })
 
     it('同じページへ続けて移動を頼むと毎回スクロールする', async () => {
@@ -1382,6 +1478,7 @@ describe('PdfViewer', () => {
       })
       expect(onPageChange).not.toHaveBeenCalledWith(4)
 
+      layoutPages(1000, 3 * 1216)
       const page4 = document.querySelector('[data-page-number="4"]')!
       act(() => {
         ioCallback!([ioEntry(page1, 0), ioEntry(page4, 0.9)], {} as IntersectionObserver)
@@ -1398,6 +1495,7 @@ describe('PdfViewer', () => {
       act(() => {
         expect(ref.current!.goToPage(2)).toBe(true)
       })
+      layoutPages(1000, 1216)
       const page2 = document.querySelector('[data-page-number="2"]')!
       act(() => {
         ioCallback!([ioEntry(page2, 0.9)], {} as IntersectionObserver)

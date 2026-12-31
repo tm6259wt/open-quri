@@ -1,4 +1,5 @@
 import {
+  memo,
   useRef,
   useState,
   useEffect,
@@ -59,6 +60,32 @@ function addPageWindow(target: Set<number>, center: number, totalPages: number) 
   }
 }
 
+function scrollToPage(root: HTMLElement, wrapper: HTMLElement) {
+  const block = wrapper.getBoundingClientRect().height <= root.clientHeight ? 'center' : 'start'
+  wrapper.scrollIntoView({ block, behavior: 'auto' })
+}
+
+function pageAtCenter(root: HTMLElement, pages: Map<number, HTMLDivElement>) {
+  const maxScroll = root.scrollHeight - root.clientHeight
+  if (maxScroll > 0) {
+    if (root.scrollTop <= 0) return 1
+    // 倍率によっては scrollTop が端数になり、いちばん下でも 1px 近く足りない
+    if (root.scrollTop > maxScroll - 1) return pages.size
+  }
+  const center = root.getBoundingClientRect().top + root.clientTop + root.clientHeight / 2
+  // ページ間の余白の中点を境に、近い側のページを二分探索する。
+  let first = 1
+  let last = pages.size
+  while (first < last) {
+    const page = Math.floor((first + last) / 2)
+    const bottom = pages.get(page)!.getBoundingClientRect().bottom
+    const top = pages.get(page + 1)!.getBoundingClientRect().top
+    if (center <= (bottom + top) / 2) last = page
+    else first = page + 1
+  }
+  return first
+}
+
 /** スクロールバーへの押下だけは通す */
 function stopSelection(event: MouseEvent) {
   const container = event.currentTarget
@@ -71,8 +98,12 @@ function stopSelection(event: MouseEvent) {
   if (!onScrollbar) event.preventDefault()
 }
 
-/** textLayer を残し canvas だけを仮想化する。外れたらページの画像資源を解放する（描画中なら PDF.js が完了後に再試行する） */
-function VirtualizedPdfPage({ pageNumber, renderCanvas, width }: VirtualizedPdfPageProps) {
+/** textLayer を残し canvas だけを仮想化する。外れたらページの画像資源を解放する（描画中なら PDF.js が完了後に再試行する）。スクロール中は何度も再レンダーするので、変わらないページは memo で飛ばす */
+const VirtualizedPdfPage = memo(function VirtualizedPdfPage({
+  pageNumber,
+  renderCanvas,
+  width,
+}: VirtualizedPdfPageProps) {
   const pageRef = useRef<PdfPageLike | null>(null)
 
   useEffect(() => {
@@ -96,7 +127,7 @@ function VirtualizedPdfPage({ pageNumber, renderCanvas, width }: VirtualizedPdfP
       }}
     />
   )
-}
+})
 
 // react-pdf の Document onLoadSuccess が渡す PDFDocumentProxy のうち、使う部分
 type PdfDocumentLike = {
@@ -114,7 +145,7 @@ type PdfViewerCommonProps = {
   revisedAt?: string
   /** preview: コントロールストリップの末尾ページ判定に使う。full: 親のヘッダ表示用（viewer は描画に使わない） */
   totalPages?: number
-  /** preview: ページ送りボタン操作の通知。full: IO が観測した現在ページの通知 */
+  /** preview: ページ送りボタン操作の通知。full: 表示領域の中央のページの通知 */
   onPageChange: (page: number) => void
   onLoadSuccess?: (numPages: number) => void
   onError?: () => void
@@ -141,7 +172,7 @@ export type PdfViewerFullProps = PdfViewerCommonProps &
   }
 
 export type PdfViewerHandle = {
-  /** 指定ページ（1-based）の印を中央に表示し、印がない場合はページ先頭へ移動する。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
+  /** 指定ページ（1-based）の印を中央に表示し、印がない場合はページ全体を中央に置く（収まらなければ先頭にそろえる）。ページ枠の描画前（onLoadSuccess の直後を含む）・非表示（幅 0）・範囲外・非整数は移動せず false を返す */
   goToPage: (
     page: number,
     target?:
@@ -178,8 +209,6 @@ export function PdfViewer(props: PdfViewerProps) {
       ? rawInitialPage
       : null
   )
-  // 仮想化ウィンドウの中心。復元先で初期化し、復元直後から復元先の canvas を描く（issue #1227）
-  const [anchorPage, setAnchorPage] = useState<number>(() => pendingRestorePageRef.current ?? 1)
   // 低倍率で複数ページが同時に見えても、可視ページを白紙にしないために描画対象へ含める
   const [visiblePages, setVisiblePages] = useState<Set<number>>(() => new Set())
 
@@ -217,7 +246,26 @@ export function PdfViewer(props: PdfViewerProps) {
   const previewRef = useRef<HTMLDivElement>(null)
   const ioRef = useRef<IntersectionObserver | null>(null)
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map())
-  // 蓄積した可視率から都度最良ページを求める冪等な計算なので、rAF デバウンスは足さない
+  const pageWidth = containerSize ? Math.floor(containerSize.width * zoom) : undefined
+  // 重複通知を避け、IO の可視ページが空の間はこのページの周囲を描く。
+  const lastReportedPage = useRef<number | null>(null)
+  // 端に近いページは真ん中に置けない。移動した先は、次に動かすまで、そのページを見ていることにする
+  const arrivalRef = useRef<{ page: number; scrollTop: number; pageWidth?: number } | null>(null)
+  const reportPage = useCallback(() => {
+    const root = ioRootRef.current
+    if (!root?.clientHeight || !pageWidth || !pageDims || pendingRestorePageRef.current != null)
+      return
+    const arrival = arrivalRef.current
+    const stayed = arrival?.scrollTop === root.scrollTop && arrival.pageWidth === pageWidth
+    if (!stayed) arrivalRef.current = null
+    const page = stayed ? arrival.page : pageAtCenter(root, pageRefs.current)
+    if (page === lastReportedPage.current) return
+    lastReportedPage.current = page
+    onPageChange(page)
+  }, [onPageChange, pageDims, pageWidth])
+
+  useLayoutEffect(reportPage, [reportPage, containerSize])
+
   const ioCallbackRef = useRef<((entries: IntersectionObserverEntry[]) => void) | null>(null)
   const latestRatio = useRef<Map<number, number>>(new Map())
 
@@ -256,19 +304,7 @@ export function PdfViewer(props: PdfViewerProps) {
       if (!targetSeen) return
       pendingRestorePageRef.current = null
     }
-    let bestPage: number | null = null
-    let bestRatio = 0
-    for (const [page, ratio] of latestRatio.current) {
-      if (ratio > bestRatio) {
-        bestRatio = ratio
-        bestPage = page
-      }
-    }
-    if (bestPage != null) {
-      onPageChange(bestPage)
-      // 仮想化ウィンドウの中心を追随させる（同値なら React が再レンダーを省略する）
-      setAnchorPage(bestPage)
-    }
+    reportPage()
   }
 
   // フルモード: ResizeObserver でスクロールコンテナ幅を計測 → pageWidth を算出。
@@ -318,13 +354,11 @@ export function PdfViewer(props: PdfViewerProps) {
     }
   }, [mode, numPages])
 
-  const pageWidth = containerSize ? Math.floor(containerSize.width * zoom) : undefined
-
   // 先頭ページが一瞬見えるのを防ぐため描画前に復元し、IO が復元先を観測するまでは幅変更の着地も補正する（issue #1211）
   useLayoutEffect(() => {
     const target = pendingRestorePageRef.current
-    if (target == null) return
-    if (numPages == null || pageDims == null || pageWidth == null) return
+    const root = ioRootRef.current
+    if (target == null || !root || !pageWidth || !pageDims || numPages == null) return
     const clamped = Math.min(target, numPages)
     const wrapper = pageRefs.current.get(clamped)
     if (wrapper == null) {
@@ -333,8 +367,9 @@ export function PdfViewer(props: PdfViewerProps) {
       return
     }
     // smooth は途中ページの IO を余計に発火させるため使わない
-    wrapper.scrollIntoView({ block: 'start', behavior: 'auto' })
-  }, [numPages, pageDims, pageWidth])
+    scrollToPage(root, wrapper)
+    arrivalRef.current = { page: clamped, scrollTop: root.scrollTop, pageWidth }
+  }, [numPages, pageDims, pageWidth, containerSize])
 
   useImperativeHandle(
     props.mode === 'full' ? props.ref : undefined,
@@ -344,12 +379,11 @@ export function PdfViewer(props: PdfViewerProps) {
         if (numPages == null || pageDims == null || !pageWidth) return false
         if (!Number.isInteger(page) || page < 1 || page > numPages) return false
         const wrapper = pageRefs.current.get(page)
-        if (wrapper == null) return false
+        const root = ioRootRef.current
+        if (!wrapper || !root) return false
         // 復元の待機を残すと、IO の通知の抑止と幅変更時の再スクロールが移動を打ち消す
         pendingRestorePageRef.current = null
-        const root = ioRootRef.current
         if (target?.kind === 'region') {
-          if (!root) return false
           const { box } = target
           const bounds = wrapper.getBoundingClientRect()
           centerPoint(
@@ -357,18 +391,21 @@ export function PdfViewer(props: PdfViewerProps) {
             bounds.left + bounds.width * (box.left + box.width / 2),
             bounds.top + bounds.height * (box.top + box.height / 2)
           )
-          return true
-        }
-        const rect = target && passageRange(wrapper, target)?.getBoundingClientRect()
-        if (root && rect?.height) {
-          centerPoint(root, rect.left + rect.width / 2, rect.top + rect.height / 2)
         } else {
-          wrapper.scrollIntoView({ block: 'start', behavior: 'auto' })
+          const rect = target && passageRange(wrapper, target)?.getBoundingClientRect()
+          if (rect?.height) {
+            centerPoint(root, rect.left + rect.width / 2, rect.top + rect.height / 2)
+          } else {
+            scrollToPage(root, wrapper)
+          }
         }
+        arrivalRef.current = { page, scrollTop: root.scrollTop, pageWidth }
+        // 端に近いページへの移動では、スクロールの位置が変わらず通知も来ないことがある
+        reportPage()
         return true
       },
     }),
-    [numPages, pageDims, pageWidth]
+    [numPages, pageDims, pageWidth, reportPage]
   )
 
   // プレビューモード: コンテナに収まるように計測。
@@ -407,6 +444,7 @@ export function PdfViewer(props: PdfViewerProps) {
     setError(false)
     onLoadSuccess?.(count)
     if (mode === 'full') {
+      lastReportedPage.current = null
       latestRatio.current.clear()
       setVisiblePages(new Set())
       // getViewport は画像デコードや canvas 描画を伴わないので全ページ分を一括で取る（issue #1227）
@@ -575,6 +613,7 @@ export function PdfViewer(props: PdfViewerProps) {
     }
     // IO の初回配信前と復元中は anchor 周辺も描画し、初期ページを白紙にしない。
     if (visiblePages.size === 0 || pendingRestorePageRef.current != null) {
+      const anchorPage = pendingRestorePageRef.current ?? lastReportedPage.current ?? 1
       addPageWindow(canvasPages, Math.min(anchorPage, numPages), numPages)
     }
   }
@@ -591,6 +630,7 @@ export function PdfViewer(props: PdfViewerProps) {
       {/* スクロールバーの出現で幅が縮み復元の着地がずれないよう、ガターを最初から確保する */}
       <div
         ref={ioRootRef}
+        onScroll={reportPage}
         // user-select で止めると全ページの文字のスタイルを計算し直し、148 ページの教材で 0.2 秒遅れる
         onMouseDown={props.drawing ? stopSelection : undefined}
         className="flex w-full flex-1 overflow-auto px-4 py-4 [scrollbar-gutter:stable]"
