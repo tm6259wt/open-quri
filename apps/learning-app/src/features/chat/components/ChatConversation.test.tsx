@@ -89,7 +89,7 @@ it('同じページの話が続いても、各質問からそのページに戻�
   expect(screen.getAllByRole('button', { name: 'p.2' })).toHaveLength(2)
 })
 
-it('囲んだ所についての質問の上に、ページと囲んだ所の札が出て、押すとそのページへ移る', () => {
+it('選んだ所についての質問の上に、ページと選んだ所の札が出て、押すとそのページへ移る', () => {
   const focus = {
     type: 'material_region' as const,
     material_id: 'lru',
@@ -106,6 +106,6 @@ it('囲んだ所についての質問の上に、ページと囲んだ所の札�
       onSubmit={() => {}}
     />
   )
-  fireEvent.click(screen.getByRole('button', { name: /p\.2.*囲んだ所/ }))
+  fireEvent.click(screen.getByRole('button', { name: /p\.2.*選んだ所/ }))
   expect(jump).toHaveBeenCalledWith(focus, 2)
 })

@@ -4,7 +4,12 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { ExternalLink, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { PassageAskButton, FocusChip, PageInViewChip } from '@/components/material/material-focus'
+import {
+  PassageAskButton,
+  FocusChip,
+  PageInViewChip,
+  SelectionActions,
+} from '@/components/material/material-focus'
 import { MaterialScreen, type MaterialChatProps } from './material-screen'
 import type { ChatMessageItem } from '@/features/chat'
 import { AnnotationsPanel, type NoteSortOrder, type NoteView } from '@/features/annotations'
@@ -799,6 +804,59 @@ export const PageInViewRtl: Story = {
     await expect(canvas.getByRole('button', { name: 'إزالة الصفحة كاملة' })).toHaveFocus()
     await userEvent.keyboard(' ')
     await expect(canvas.getByRole('button', { name: 'إيقاف مشاركة الصفحة الحالية' })).toBeVisible()
+  },
+}
+
+function SelectedFigureStory() {
+  const [selected, setSelected] = useState(true)
+  const [open, setOpen] = useState(false)
+  const focus = {
+    type: 'material_region' as const,
+    material_id: 'lru',
+    page_number: 2,
+    box: { left: 0.1, top: 0.2, width: 0.52, height: 0.65 },
+  }
+  const remove = () => setSelected(false)
+  return (
+    <MaterialScreen
+      onClose={() => {}}
+      currentPage={2}
+      totalPages={3}
+      chatPanelOpen={open}
+      onToggleChatPanel={() => setOpen(!open)}
+      selectedFocus={selected ? focus : undefined}
+      inputPrefix={selected && <FocusChip focus={focus} onRemove={remove} />}
+    >
+      <div className="relative flex h-full items-center justify-center">
+        <button
+          className={selected ? 'quri-region-frame p-4' : 'p-4'}
+          onClick={() => setSelected(true)}
+        >
+          <span className="grid grid-cols-2 gap-3 text-start text-xl">
+            <span>A</span>
+            <span>1 分前</span>
+            <span>B</span>
+            <span>20 分前</span>
+            <span>C</span>
+            <span>5 時間前</span>
+          </span>
+        </button>
+        {selected && !open && (
+          <SelectionActions region={{ onAsk: () => setOpen(true), onRemove: remove }} />
+        )}
+      </div>
+    </MaterialScreen>
+  )
+}
+
+/** チャットを閉じたまま表を選び、枠を確かめてから質問する。 */
+export const SelectedFigure: Story = {
+  render: () => <SelectedFigureStory />,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '選んだ所を外す' }))
+    await expect(canvas.queryByRole('button', { name: '選んだ所を聞く' })).not.toBeInTheDocument()
+    await userEvent.click(canvas.getByRole('button', { name: /5 時間前/ }))
+    await expect(canvas.getByRole('button', { name: '選んだ所を聞く' })).toBeVisible()
   },
 }
 

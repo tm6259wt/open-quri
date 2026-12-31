@@ -60,15 +60,19 @@ export function useMaterialFocus(materialId: string, pageInView: number | null) 
       setState((now) => ({ ...now, pictures: new Map(now.pictures).set(placeKey(focus), picture) }))
     )
   }
+  const selectRegion: NonNullable<MaterialFullViewerProps['onPickObject']> = (
+    { pageNumber, box },
+    takePicture
+  ) =>
+    selectPlace(
+      { type: 'material_region', material_id: materialId, page_number: pageNumber, box },
+      takePicture
+    )
   const drawing: MaterialFullViewerProps['drawing'] =
     state.mode === 'drawing'
       ? {
           onCancel: () => setState({ ...state, mode: 'reading' }),
-          onDraw: ({ pageNumber, box }, takePicture) =>
-            selectPlace(
-              { type: 'material_region', material_id: materialId, page_number: pageNumber, box },
-              takePicture
-            ),
+          onDraw: selectRegion,
         }
       : undefined
   return {
@@ -81,6 +85,7 @@ export function useMaterialFocus(materialId: string, pageInView: number | null) 
       if (selection && !asked) setState({ ...state, selection: { ...selection, asked: true } })
     },
     clear,
+    selectRegion,
     drawing,
     toggleDrawing: () => setState({ ...state, mode: drawing ? 'reading' : 'drawing' }),
     pictureOf: (target: MessageFocus) =>

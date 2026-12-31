@@ -17,6 +17,7 @@ import 'react-pdf/dist/Page/TextLayer.css'
 import { passageRange, type PagePassage } from './pageText'
 import { centerPoint, PageOverlay, type PageSelectionProps } from './PageOverlay'
 import { cutOut, RegionDrawing, type PageRegion } from './RegionDrawing'
+import { ObjectPicking } from './ObjectPicking'
 import { stableCacheKey } from './stableCacheKey'
 import { PdfSkeleton } from './PdfSkeleton'
 
@@ -129,14 +130,6 @@ const VirtualizedPdfPage = memo(function VirtualizedPdfPage({
   )
 })
 
-// react-pdf の Document onLoadSuccess が渡す PDFDocumentProxy のうち、使う部分
-type PdfDocumentLike = {
-  numPages: number
-  getPage: (pageNumber: number) => Promise<{
-    getViewport: (opts: { scale: number }) => { width: number; height: number }
-  }>
-}
-
 // getPage が全滅した場合の寸法（US Letter・pdf.js の既定と同じ）
 const FALLBACK_PAGE_DIMS: PageDims = { width: 612, height: 792 }
 
@@ -238,7 +231,8 @@ export function PdfViewer(props: PdfViewerProps) {
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | undefined>(
     undefined
   )
-  const [numPages, setNumPages] = useState<number | null>(null)
+  const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy | null>(null)
+  const numPages = pdf?.numPages ?? null
   const [pageAspect, setPageAspect] = useState<number | null>(null)
   // 描画前に全ラッパへ高さを与え、範囲外ページの offsetTop を canvas なしで正しくする
   const [pageDims, setPageDims] = useState<Map<number, PageDims> | null>(null)
@@ -446,10 +440,10 @@ export function PdfViewer(props: PdfViewerProps) {
       ? Math.min(previewSize.width, previewSize.height * pageAspect)
       : previewSize?.width
 
-  const handleLoadSuccess = (pdf: PdfDocumentLike) => {
+  const handleLoadSuccess = (pdf: pdfjs.PDFDocumentProxy) => {
     const count = pdf.numPages
     setParsed(true)
-    setNumPages(count)
+    setPdf(pdf)
     setError(false)
     onLoadSuccess?.(count)
     if (mode === 'full') {
@@ -698,6 +692,13 @@ export function PdfViewer(props: PdfViewerProps) {
                               }
                             : { inset: 0 }
                         }
+                      />
+                    )}
+                    {pdf && props.onPickObject && !props.drawing && canvasPages.has(pageNumber) && (
+                      <ObjectPicking
+                        pdf={pdf}
+                        pageNumber={pageNumber}
+                        onPick={props.onPickObject}
                       />
                     )}
                     {props.drawing && canvasPages.has(pageNumber) && (

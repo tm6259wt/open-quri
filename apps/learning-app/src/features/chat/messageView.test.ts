@@ -241,7 +241,7 @@ describe('isSameFocus', () => {
     ['別のページの同じ範囲', { ...region, page_number: 3 }, false],
     ['同じページの文', { type: 'material_passage', ...place, text: 'C' }, false],
     ['選択なし', undefined, false],
-  ])('囲んだ所と%sを見分ける', (_, other, same) => {
+  ])('選んだ所と%sを見分ける', (_, other, same) => {
     expect(isSameFocus(region, other)).toBe(same)
     expect(isSameFocus(other, region)).toBe(same)
   })

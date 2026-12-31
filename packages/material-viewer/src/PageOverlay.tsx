@@ -15,6 +15,7 @@ export type PageSelectionProps = {
   /** 選択解除後も印を付け、拡大時に画面に残す位置。 */
   mark?: PageMark | null
   drawing?: RegionDrawingProps
+  onPickObject?: RegionDrawingProps['onDraw']
 }
 
 export function centerPoint(container: HTMLElement, x: number, y: number) {

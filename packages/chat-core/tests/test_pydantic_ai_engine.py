@@ -1862,7 +1862,7 @@ async def test_ページ全体の質問は履歴にはページ番号と対象�
         prompts.extend(
             p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)
         )
-        assert "囲んで聞くと、大きくして読めます" in info.instructions
+        assert "図を押して選んでから聞くと、大きくして読めます" in info.instructions
         assert HOMEWORK_RULE in info.instructions and LATEX_RULE in info.instructions
         assert info.model_request_parameters.thinking == "low"
         assert info.function_tools

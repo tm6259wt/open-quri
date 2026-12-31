@@ -41,6 +41,7 @@ export function MaterialFullViewer({
   renderPassageAction,
   mark,
   drawing,
+  onPickObject,
 }: MaterialFullViewerProps) {
   const materialType = detectMaterialType(url)
 
@@ -67,6 +68,7 @@ export function MaterialFullViewer({
           renderPassageAction={renderPassageAction}
           mark={mark}
           drawing={drawing}
+          onPickObject={onPickObject}
           revisedAt={revisedAt}
           onPageChange={onPageChange}
           onLoadSuccess={onLoadSuccess}
