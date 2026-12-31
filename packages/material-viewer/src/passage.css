@@ -25,7 +25,8 @@
   box-shadow: 0 0 0 2px var(--background, Canvas);
 }
 
-[data-page-number]:has(> div > .quri-object-hover),
-[data-page-number]:has(> div > .quri-object-hover) .textLayer span {
+/* :has() でページを選ぶと、文字を 1 つ置くたびに見た目を計算し直す。文字の多い 300 ページの PDF では、開いてから 10 秒以上ページが白いままになった。 */
+.quri-object-page,
+.quri-object-page .textLayer span {
   cursor: pointer;
 }
