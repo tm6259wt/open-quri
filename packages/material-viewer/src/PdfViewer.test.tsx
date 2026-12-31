@@ -473,17 +473,40 @@ describe('PdfViewer', () => {
     const root = doc.parentElement!
     const pages = Array.from(doc.querySelectorAll<HTMLElement>('[data-page-number]'))
     const stride = () => parseFloat(pages[0].style.height) + 16
+    let top = 0
+    const inRange = (value: number) =>
+      Math.max(0, Math.min(value, (root.scrollHeight || Infinity) - root.clientHeight))
     Object.defineProperties(root, {
       clientHeight: { value: height, configurable: true },
       scrollHeight: { get: () => pages.length * stride(), configurable: true },
+      scrollTop: {
+        get: () => inRange(top),
+        set: (value: number) => (top = inRange(value)),
+        configurable: true,
+      },
     })
+    root.getBoundingClientRect = () => new DOMRect(0, 0, 800, height)
     pages.forEach((page, i) => {
-      vi.spyOn(page, 'getBoundingClientRect').mockImplementation(
-        () => new DOMRect(0, i * stride() - root.scrollTop, 800, stride() - 16)
-      )
+      vi.spyOn(page, 'getBoundingClientRect').mockImplementation(() => {
+        const width = parseFloat(page.style.width)
+        const left = Math.max(0, (800 - width) / 2) - root.scrollLeft
+        return new DOMRect(left, i * stride() - root.scrollTop, width, stride() - 16)
+      })
     })
     root.scrollTop = scrollTop
     return root
+  }
+
+  /** 表示領域の真ん中が、そのページのどこに当たるか（幅と高さに対する割合） */
+  function centerOn(pageNumber: number, root: Element) {
+    const view = root.getBoundingClientRect()
+    const page = document
+      .querySelector(`[data-page-number="${pageNumber}"]`)!
+      .getBoundingClientRect()
+    return {
+      x: (view.width / 2 - page.left) / page.width,
+      y: (view.height / 2 - page.top) / page.height,
+    }
   }
 
   it.each([
@@ -531,7 +554,75 @@ describe('PdfViewer', () => {
     expect(onPageChange.mock.calls).toEqual([[1], [5]])
   })
 
-  it('初回の寸法確定と倍率・幅・高さの変更で中央のページを知らせる', async () => {
+  it.each([
+    ['拡大', 0.5, 0.75, 0],
+    ['縮小', 1, 0.5, 0],
+    ['横にはみ出す倍率での拡大', 2, 3, 600],
+  ])(
+    '%sをしても、真ん中に見えていた所と見ているページが変わらない',
+    async (_, before, after, scrollLeft) => {
+      const onPageChange = vi.fn()
+      const props = { ...defaultProps, mode: 'full' as const, onPageChange }
+      const { rerender } = render(<PdfViewer {...props} zoom={before} />, { wrapper: Wrapper })
+      await waitForPagesReady(5)
+      const root = layoutPages(400, 0)
+      const page = document.querySelector('[data-page-number="4"]')!
+      root.scrollTop = page.getBoundingClientRect().top
+      root.scrollLeft = scrollLeft
+      fireEvent.scroll(root)
+      const { x, y } = centerOn(4, root)
+      rerender(<PdfViewer {...props} zoom={after} />)
+      expect(centerOn(4, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
+      expect(onPageChange.mock.calls).toEqual([[4]])
+    }
+  )
+
+  it('端に近くて真ん中に置けない倍率に変えても、次に動かすまでは同じページを知らせる', async () => {
+    const onPageChange = vi.fn()
+    const props = { ...defaultProps, mode: 'full' as const, onPageChange }
+    const { rerender } = render(<PdfViewer {...props} zoom={1} />, { wrapper: Wrapper })
+    await waitForPagesReady(5)
+    const root = layoutPages(1000, 1300)
+    fireEvent.scroll(root)
+    rerender(<PdfViewer {...props} zoom={0.25} />)
+    expect(root.scrollTop).toBe(0)
+    fireEvent.scroll(root)
+    expect(onPageChange.mock.calls).toEqual([[2]])
+    rerender(<PdfViewer {...props} zoom={1} />)
+    expect(onPageChange.mock.calls).toEqual([[2]])
+    root.scrollTop = 0
+    fireEvent.scroll(root)
+    expect(onPageChange.mock.calls).toEqual([[2], [1]])
+  })
+
+  it('一度たたんだ画面を開き直しても、見ていた所に戻る', async () => {
+    render(<PdfViewer {...defaultProps} mode="full" />, { wrapper: Wrapper })
+    await waitForPagesReady(5)
+    const root = layoutPages(400, 3000)
+    fireEvent.scroll(root)
+    const { x, y } = centerOn(3, root)
+    resizeContainer(0, 0)
+    // ブラウザは、縮んだ中身に合わせてスクロールの位置を詰める
+    root.scrollTop = 0
+    fireEvent.scroll(root)
+    resizeContainer(800, 400)
+    expect(centerOn(3, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
+  })
+
+  it('先頭を見ているときは、拡大しても先頭のままで、横の真ん中を保つ', async () => {
+    const onPageChange = vi.fn()
+    const props = { ...defaultProps, mode: 'full' as const, onPageChange }
+    const { rerender } = render(<PdfViewer {...props} zoom={1} />, { wrapper: Wrapper })
+    await waitForPagesReady(5)
+    const root = layoutPages(1000, 0)
+    fireEvent.scroll(root)
+    rerender(<PdfViewer {...props} zoom={1.5} />)
+    expect(root.scrollTop).toBe(0)
+    expect(centerOn(1, root).x).toBeCloseTo(0.5, 5)
+    expect(onPageChange.mock.calls).toEqual([[1]])
+  })
+
+  it('初回の寸法確定と高さの変更では中央のページを知らせ、倍率と幅の変更では見ているページを保つ', async () => {
     mockPdfConfig.resizeContentRect = null
     const onPageChange = vi.fn()
     const props = { ...defaultProps, mode: 'full' as const, onPageChange }
@@ -544,7 +635,7 @@ describe('PdfViewer', () => {
     resizeContainer(400, 1000)
     Object.defineProperty(root, 'clientHeight', { value: 500 })
     resizeContainer(400, 500)
-    expect(onPageChange.mock.calls).toEqual([[3], [2], [3], [2]])
+    expect(onPageChange.mock.calls).toEqual([[3], [2]])
   })
 
   it('フルモードのアンマウント時に IntersectionObserver が disconnect される', async () => {
@@ -1303,15 +1394,13 @@ describe('PdfViewer', () => {
       )
     }
 
-    it('幅が変わる前に見えていた文だけをページ内の比率で追う', async () => {
+    it('幅が変わると、見えている印を真ん中に置き、印が見えなければ真ん中の所を保つ', async () => {
       const { rerender } = render(<PdfViewer {...defaultProps} mode="full" />, { wrapper: Wrapper })
       await waitForPagesReady(5)
       const page = document.querySelector<HTMLElement>('[data-page-number="3"]')!
-      const root = page.closest('.overflow-auto')!
-      root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400)
-      root.scrollTop = 1000
-      page.getBoundingClientRect = () =>
-        new DOMRect(0, 400 - root.scrollTop, 800, parseFloat(page.style.height))
+      const root = layoutPages(400, 0)
+      root.scrollTop = page.getBoundingClientRect().top - 200
+      fireEvent.scroll(root)
       mockPassageRect(new DOMRect(350, 290, 100, 20))
       page.insertAdjacentHTML('beforeend', '<div class="textLayer">選択</div>')
       rerender(
@@ -1321,13 +1410,14 @@ describe('PdfViewer', () => {
           mark={{ kind: 'passage', pageNumber: 3, text: '選択' }}
         />
       )
-      expect(root.scrollTop).toBe(1000)
       resizeContainer(600)
-      expect(root.scrollTop).toBe(875)
-      root.scrollTop = 500
-      root.dispatchEvent(new Event('scroll'))
+      // 印は、上端から 200px 下に置いたページの 100px 目にあった
+      expect(centerOn(3, root)).toEqual({ x: 0.5, y: expect.closeTo(100 / 1200, 5) })
+      root.scrollTop += 1000
+      fireEvent.scroll(root)
+      const { x, y } = centerOn(4, root)
       resizeContainer(800)
-      expect(root.scrollTop).toBe(500)
+      expect(centerOn(4, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
     })
 
     it('端に近くて真ん中に置けないページへ移っても、次に動かすまではそのページを知らせる', async () => {
