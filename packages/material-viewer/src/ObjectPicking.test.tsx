@@ -37,7 +37,7 @@ function showPage(document: Pick<typeof pdf, 'numPages' | 'getPage'> = pdf) {
     drawImage: vi.fn(),
   } as unknown as CanvasRenderingContext2D)
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png,figure')
-  return { page, onPick, picture }
+  return { page, onPick, picture, view }
 }
 
 it('LRU の図を押すと、四辺にページ幅の 0.5% を足した範囲と切り抜きを渡す', async () => {
@@ -98,6 +98,37 @@ function addWord(page: Element) {
   page.append(layer)
   return word
 }
+
+const pageStyles = () => readFile('src/passage.css', 'utf8')
+
+it('図の上では文字の上でも指のカーソルになり、図から出るか印が外れると戻る', async () => {
+  const styles = document.createElement('style')
+  styles.textContent = await pageStyles()
+  document.head.append(styles)
+  try {
+    const { page, view } = showPage()
+    page.setAttribute('data-page-number', '2')
+    const word = addWord(page)
+    const cursors = () => [page, word].map((element) => getComputedStyle(element).cursor)
+    const before = cursors()
+    fireEvent.pointerMove(page, point)
+    await waitFor(() => expect(cursors()).toEqual(['pointer', 'pointer']))
+    fireEvent.pointerMove(page, { ...point, clientX: 15 })
+    expect(cursors()).toEqual(before)
+    fireEvent.pointerMove(page, point)
+    expect(cursors()).toEqual(['pointer', 'pointer'])
+    view.rerender(<div />)
+    expect(cursors()).toEqual(before)
+  } finally {
+    styles.remove()
+  }
+})
+
+// jsdom は見た目を計算する時間を測れないので、遅くなる書き方そのものを止める。
+it('ページの見た目を :has() で決めない（文字を置くたびに計算し直し、300 ページの PDF が白いままになる）', async () => {
+  const rules = (await pageStyles()).replace(/\/\*[\s\S]*?\*\//g, '')
+  expect(rules).not.toContain(':has(')
+})
 
 it.each([
   '6 px の移動',
