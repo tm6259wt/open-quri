@@ -359,7 +359,7 @@ def test_画像は大きさだけを記録する() -> None:
     assert "private" not in text
 
 
-def test_囲んだ範囲と画像の寸法を残し画像自体は残さない():
+def test_選んだ範囲と画像の寸法を残し画像自体は残さない():
     from quri_chat_core.domain.value_objects.focus_view import RegionView
     from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
 

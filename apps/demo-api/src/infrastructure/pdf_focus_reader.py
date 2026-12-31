@@ -85,7 +85,7 @@ class PdfFocusReader:
                 picture, enlargement = render_pdf_region(path, focus.page_number, focus.box)
             except Exception as exc:
                 logger.warning(
-                    "囲んだ所の画像を作れません: %s p.%d",
+                    "選んだ所の画像を作れません: %s p.%d",
                     path.name,
                     focus.page_number,
                     exc_info=True,

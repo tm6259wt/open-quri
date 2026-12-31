@@ -512,7 +512,7 @@ def test_縦長と回転ページで表示上の左上にある赤い四角を�
     assert enlarged.getpixel((enlarged.width // 2, enlarged.height // 2)) == (255, 0, 0)
 
 
-def test_拡大した絵では囲んだ所だけがそのままの色で_枠の外は薄い(tmp_path):
+def test_拡大した絵では選んだ所だけがそのままの色で_枠の外は薄い(tmp_path):
     def all_red(pdf):
         pdf.setFillColorRGB(1, 0, 0)
         pdf.rect(0, 0, 200, 400, fill=1, stroke=0)
@@ -525,7 +525,7 @@ def test_拡大した絵では囲んだ所だけがそのままの色で_枠の�
     assert row.index(_ORANGE) < row.index((255, 0, 0))
 
 
-def test_ページ全体を囲んでも二枚とも四辺に枠が見える(tmp_path):
+def test_範囲がページ全体でも二枚とも四辺に枠が見える(tmp_path):
     for picture in _region_pictures(tmp_path, (0, 0, 1, 1), lambda _pdf: None):
         width, height = picture.size
         x, y = width // 2, height // 2
@@ -541,7 +541,7 @@ async def test_範囲の画像を作れないなら会話を作らず404(client,
     _assert_nothing_saved(agent_app)
 
 
-async def test_囲んで聞いた会話を開き直して問いを作れる(
+async def test_範囲を選んで聞いた会話を開き直して問いを作れる(
     question_app, ids, agent_settings, index_conn, fake_engine, writer
 ):
     async with _open(question_app) as client:
@@ -578,13 +578,13 @@ async def test_公開PDFにない範囲は404(client, ids, file, page, agent_app
     _assert_nothing_saved(agent_app)
 
 
-async def test_機能を切ると囲んだ質問を保存せず422(disabled_app, ids):
+async def test_機能を切ると範囲を選んだ質問を保存せず422(disabled_app, ids):
     async with _open(disabled_app) as client:
         assert (await _circle(client, ids["slides.pdf"])).status_code == 422
     _assert_nothing_saved(disabled_app)
 
 
-async def test_範囲の表がないDBの会話を残して囲んだ質問を保存できる(
+async def test_範囲の表がないDBの会話を残して範囲を選んだ質問を保存できる(
     question_app, ids, agent_settings, index_conn, fake_engine
 ):
     async with _open(question_app) as client:

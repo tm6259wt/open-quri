@@ -145,7 +145,7 @@ PageBox:
 MaterialRegion:
   type: object
   additionalProperties: false
-  description: 学習者が教材のページで囲んだ所。図や表のように、文字として選べない所も指せる。
+  description: 学習者が教材のページで選んだ所。図や表のように、文字として選べない所も指せる。
   required: [type, material_id, page_number, box]
   properties:
     type:
@@ -229,7 +229,7 @@ ChatMessage:
       default: []
     passage_question:
       $ref: '#/PassageQuestion'
-      description: 教材の文、囲んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。
+      description: 教材の文、選んだ所、またはページ全体の説明に付く問い。作成を頼んでいない場合と、問いがない場合は省略する。
     focus:
       $ref: '#/MessageFocus'
       description: 学習者の質問にだけ付く。選択がない場合や古いサーバーからの応答では省略する。
@@ -676,7 +676,7 @@ ChatRequest:
       default: []
     focus:
       $ref: '#/MessageFocus'
-      description: この質問の対象となる文、囲んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。
+      description: この質問の対象となる文、選んだ所、またはページ全体。編集時にも送る。対応していない旧サーバーはこの項目を無視する。
     location:
       $ref: context.yaml#/Location
       nullable: true

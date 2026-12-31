@@ -224,11 +224,11 @@ _PAGE = _Prompts(
 )
 _REGION = _Prompts(
     _INSTRUCTIONS.format(
-        action="circled a part of the page",
-        context="the texts of the pages around it and two pictures: the page with an orange frame around the circled part, and the same place enlarged, with the same frame and faded outside it",
+        action="chose a part of the page",
+        context="the texts of the pages around it and two pictures: the page with an orange frame around the chosen part, and the same place enlarged, with the same frame and faded outside it",
     ),
-    _WRITE_TASK.format(subject="circled part"),
-    _CHECK_TASK.format(subject="circled part"),
+    _WRITE_TASK.format(subject="chosen part"),
+    _CHECK_TASK.format(subject="chosen part"),
 )
 
 
