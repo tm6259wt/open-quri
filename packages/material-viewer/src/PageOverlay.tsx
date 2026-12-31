@@ -25,7 +25,7 @@ export function centerPoint(container: HTMLElement, x: number, y: number) {
 }
 
 /** ページの幅と高さに対する割合で表した所。文字層の描き直しを待たずに、大きさの変わったページでも同じ所を指せる */
-export type PagePlace = { page: Element; x: number; y: number }
+export type PagePlace = { page: HTMLElement; x: number; y: number }
 export type MarkPlace = PagePlace & { visible: boolean }
 
 export function centerPlace(container: HTMLElement, { page, x, y }: PagePlace) {
@@ -34,7 +34,7 @@ export function centerPlace(container: HTMLElement, { page, x, y }: PagePlace) {
 }
 
 /** 表示領域の真ん中が、ページのどこに当たるか。ページの外なら、いちばん近い端 */
-export function placeAtCenter(container: HTMLElement, page: Element): PagePlace {
+export function placeAtCenter(container: HTMLElement, page: HTMLElement): PagePlace {
   const view = container.getBoundingClientRect()
   const bounds = page.getBoundingClientRect()
   const ratio = (length: number, whole: number) => Math.min(1, Math.max(0, length / whole))
@@ -129,7 +129,7 @@ export function PageOverlay({
   useLayoutEffect(() => {
     const container = root.current
     if (!container || !pageNumber || (!box && !text)) return
-    const page = container.querySelector(`[data-page-number="${pageNumber}"]`)
+    const page = container.querySelector<HTMLElement>(`[data-page-number="${pageNumber}"]`)
     if (!page) return
     const checkVisibility = () => {
       const point = markPlaceRef.current

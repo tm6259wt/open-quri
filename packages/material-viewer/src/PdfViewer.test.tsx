@@ -83,6 +83,11 @@ beforeAll(() => {
       }
     }
   }
+  // 枠の幅は、はじめから ResizeObserver で配る幅と同じにする（jsdom では 0 になる）
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    get: () => 800,
+    configurable: true,
+  })
   // 常に IntersectionObserver を提供（特化テスト以外は no-op）。
   resetIO()
   Element.prototype.scrollIntoView = function (
@@ -473,16 +478,25 @@ describe('PdfViewer', () => {
     const root = doc.parentElement!
     const pages = Array.from(doc.querySelectorAll<HTMLElement>('[data-page-number]'))
     const stride = () => parseFloat(pages[0].style.height) + 16
-    let top = 0
-    const inRange = (value: number) =>
-      Math.max(0, Math.min(value, (root.scrollHeight || Infinity) - root.clientHeight))
+    // ブラウザは、スクロールの位置を中身の端までに収める
+    const within = (value: number, size: number, frame: number) =>
+      Math.max(0, Math.min(value, (size || Infinity) - frame))
+    const offset = { top: 0, left: 0 }
     Object.defineProperties(root, {
-      clientWidth: { value: 800, configurable: true },
       clientHeight: { value: height, configurable: true },
       scrollHeight: { get: () => pages.length * stride(), configurable: true },
+      scrollWidth: {
+        get: () => Math.max(root.clientWidth, parseFloat(pages[0].style.width)),
+        configurable: true,
+      },
       scrollTop: {
-        get: () => inRange(top),
-        set: (value: number) => (top = inRange(value)),
+        get: () => within(offset.top, root.scrollHeight, root.clientHeight),
+        set: (value: number) => (offset.top = within(value, root.scrollHeight, root.clientHeight)),
+        configurable: true,
+      },
+      scrollLeft: {
+        get: () => within(offset.left, root.scrollWidth, root.clientWidth),
+        set: (value: number) => (offset.left = within(value, root.scrollWidth, root.clientWidth)),
         configurable: true,
       },
     })
@@ -579,22 +593,35 @@ describe('PdfViewer', () => {
     }
   )
 
-  it('真ん中に置けないほど小さくしてから戻しても、見ていた所に戻る', async () => {
-    const props = { ...defaultProps, mode: 'full' as const }
-    const { rerender } = render(<PdfViewer {...props} zoom={3} />, { wrapper: Wrapper })
-    await waitForPagesReady(5)
-    const root = layoutPages(400, 0)
-    const page = document.querySelector('[data-page-number="5"]')!
-    root.scrollTop = page.getBoundingClientRect().top + 2000
-    root.scrollLeft = 1200
-    fireEvent.scroll(root)
-    const { x, y } = centerOn(5, root)
-    for (const zoom of [0.25, 3]) {
-      rerender(<PdfViewer {...props} zoom={zoom} />)
+  it.each([
+    ['最後のページ', 5, 800],
+    ['先頭のページの途中', 1, 800],
+    ['小さくした間に枠の幅が 2px 変わったとき', 5, 802],
+  ])(
+    '真ん中に置けないほど小さくしてから戻しても、見ていた所に戻る（%s）',
+    async (_, pageNumber, width) => {
+      const props = { ...defaultProps, mode: 'full' as const }
+      const { rerender } = render(<PdfViewer {...props} zoom={3} />, { wrapper: Wrapper })
+      await waitForPagesReady(5)
+      const root = layoutPages(400, 0)
+      const page = document.querySelector(`[data-page-number="${pageNumber}"]`)!
+      root.scrollTop = page.getBoundingClientRect().top + 2000
+      root.scrollLeft = 1200
       fireEvent.scroll(root)
+      const { x, y } = centerOn(pageNumber, root)
+      rerender(<PdfViewer {...props} zoom={0.25} />)
+      fireEvent.scroll(root)
+      Object.defineProperty(root, 'clientWidth', { value: width, configurable: true })
+      root.getBoundingClientRect = () => new DOMRect(0, 0, width, 400)
+      resizeContainer(width, 400)
+      rerender(<PdfViewer {...props} zoom={3} />)
+      fireEvent.scroll(root)
+      expect(centerOn(pageNumber, root)).toEqual({
+        x: expect.closeTo(x, 5),
+        y: expect.closeTo(y, 5),
+      })
     }
-    expect(centerOn(5, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
-  })
+  )
 
   it('枠の幅だけが先に変わった間の位置を、見ている所と取り違えない', async () => {
     render(<PdfViewer {...defaultProps} mode="full" zoom={3} />, { wrapper: Wrapper })
@@ -668,6 +695,28 @@ describe('PdfViewer', () => {
     fireEvent.scroll(root)
     resizeContainer(800, 400)
     expect(centerOn(3, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
+  })
+
+  it('端まで来た後に中身が少し縮んでスクロールが詰まっても、同じページを知らせる', async () => {
+    const onPageChange = vi.fn()
+    const props = { ...defaultProps, mode: 'full' as const, onPageChange }
+    const { rerender } = render(<PdfViewer {...props} zoom={1} />, { wrapper: Wrapper })
+    await waitForPagesReady(5)
+    const root = layoutPages(1000, 3700)
+    fireEvent.scroll(root)
+    const { x, y } = centerOn(4, root)
+    rerender(<PdfViewer {...props} zoom={0.25} />)
+    // 文字層を描き直すと、はみ出していた分だけ中身が縮む
+    const { scrollHeight } = root
+    for (const height of [scrollHeight - 10, scrollHeight]) {
+      Object.defineProperty(root, 'scrollHeight', { value: height, configurable: true })
+      root.scrollTop = Math.min(root.scrollTop, height - 1000)
+      fireEvent.scroll(root)
+    }
+    expect(onPageChange.mock.calls).toEqual([[4]])
+    Object.defineProperty(root, 'scrollHeight', { value: 1e6, configurable: true })
+    rerender(<PdfViewer {...props} zoom={1} />)
+    expect(centerOn(4, root)).toEqual({ x: expect.closeTo(x, 5), y: expect.closeTo(y, 5) })
   })
 
   it('先頭を見ているときは、拡大しても先頭のままで、横の真ん中を保つ', async () => {
