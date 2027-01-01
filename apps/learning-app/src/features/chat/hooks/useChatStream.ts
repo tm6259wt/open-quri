@@ -373,6 +373,8 @@ export function useChatStream(trackingThreadId?: string) {
           if (receivedSequenceMetadata || saveResultIsKnownUnsaved) {
             store.setThreadError(currentKey, message)
             shouldRollbackEdit = !receivedSequenceMetadata
+          } else if (!store.threads.get(currentKey)?.confirmed) {
+            store.setThreadError(currentKey, t('chat_stream_save_result_unconfirmed'))
           } else if (
             !(await showSavedQuestion(currentKey, body.message as string, controller.signal))
           ) {
@@ -429,12 +431,10 @@ export function useChatStream(trackingThreadId?: string) {
       const requestToken = generateId()
       const store = useChatStore.getState()
 
+      const thread = options?.threadId != null ? store.threads.get(options.threadId) : undefined
+
       // 再送信を許すと appendDelta が直前の楽観メッセージを壊し、先行ストリームも中断できなくなる
-      if (
-        options?.threadId != null &&
-        (store.threads.get(options.threadId)?.status === 'streaming' ||
-          store.threads.get(options.threadId)?.versionStateIsStale === true)
-      ) {
+      if (thread?.status === 'streaming' || thread?.versionStateIsStale) {
         return requestToken
       }
 
@@ -453,11 +453,9 @@ export function useChatStream(trackingThreadId?: string) {
           }),
       }
 
-      // threadId 指定 → 既存スレッドに送信、未指定 → 新規スレッド作成
-      const resolvedThreadId = options?.threadId ?? null
-      const isExistingThread = resolvedThreadId !== null && store.threads.has(resolvedThreadId)
-
-      let currentKey: string
+      // 初回が拒否されても、確定までは画面が追跡している最初の仮IDに質問を追加する。
+      const currentKey = thread && options?.threadId != null ? options.threadId : requestToken
+      const scope = options?.scope ?? thread?.scope
       // 編集送信時のみ、置換前の枝をスナップショットしてエラー時のロールバックに使う。
       let editRollback: {
         messages: ChatMessage[]
@@ -465,25 +463,17 @@ export function useChatStream(trackingThreadId?: string) {
         editMessageId: string
       } | null = null
 
-      if (isExistingThread) {
-        currentKey = resolvedThreadId!
-        if (options?.editMessageId) {
-          // zustand は不変更新なので、置換前の参照をそのままスナップショットにできる
-          const editEntry = store.threads.get(currentKey)
-          if (editEntry) {
-            editRollback = {
-              messages: editEntry.messages,
-              currentLeafSequenceId: editEntry.currentLeafSequenceId ?? null,
-              editMessageId: options.editMessageId,
-            }
-          }
-          store.applyOptimisticEdit(currentKey, options.editMessageId, userMessage)
-        } else {
-          store.appendMessage(currentKey, userMessage)
+      if (thread && options?.editMessageId) {
+        editRollback = {
+          messages: thread.messages,
+          currentLeafSequenceId: thread.currentLeafSequenceId ?? null,
+          editMessageId: options.editMessageId,
         }
+        store.applyOptimisticEdit(currentKey, options.editMessageId, userMessage)
       } else {
-        currentKey = requestToken
-        store.setMessages(currentKey, [userMessage])
+        store.appendMessage(currentKey, userMessage)
+      }
+      if (!thread) {
         if (options?.scope != null) {
           store.setScope(currentKey, options.scope)
         }
@@ -500,14 +490,13 @@ export function useChatStream(trackingThreadId?: string) {
       useChatStore.getState().setThreadStatus(currentKey, 'streaming')
 
       const body = {
-        thread_id: isExistingThread ? resolvedThreadId : undefined,
+        thread_id: thread?.confirmed ? currentKey : undefined,
         ...(options?.parent != null && { parent: options.parent }),
         message: text,
         request_token: requestToken,
         ...(options?.location && { location: options.location }),
         // 既存スレッドにはスコープを送らない（400エラー回避）
-        ...(!isExistingThread &&
-          options?.scope != null && { scope: serializeScope(options.scope) }),
+        ...(!thread?.confirmed && scope != null && { scope: serializeScope(scope) }),
         ...(options?.focus && { focus: options.focus }),
         ...(references != null &&
           references.length > 0 && {

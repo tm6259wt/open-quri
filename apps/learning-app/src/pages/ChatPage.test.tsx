@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useEffect } from 'react'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import ChatPage from './ChatPage'
 import { TestApiProvider } from '@/test/api-test-utils'
-import { useChatStore, useInstructorQuestionCoachmarkStore } from '@/features/chat'
+import { useChatStream, useChatStore, useInstructorQuestionCoachmarkStore } from '@/features/chat'
 import { applyLocale } from '@/lib/i18n'
 
 const mockTrackEvent = vi.fn()
@@ -159,6 +159,38 @@ describe('ChatPage', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('講座からの初回送信が拒否されてもチャット画面で同じ講座に再送できる', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 422 }))
+      .mockResolvedValueOnce(new Response(null, { status: 422 }))
+    const client = new QueryClient()
+    const { result } = renderHook(() => useChatStream(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <TestApiProvider>{children}</TestApiProvider>
+        </QueryClientProvider>
+      ),
+    })
+    const token = result.current.sendMessage('初回の質問', {
+      scope: { type: 'course', courseSlug: 'llm-2026s', label: 'LLM講座' },
+    })
+    renderChatPage(token)
+    await waitFor(() => expect(lastChatScreenProps.error).toContain('422'))
+    expect(mockApiGet).not.toHaveBeenCalledWith('/v1/threads/{thread_id}', expect.anything())
+    const submit = lastChatScreenProps.onSubmit as (text: string) => void
+    act(() => submit('次の質問'))
+    expect(lastChatScreenProps.error).toBeNull()
+    expect(screen.getAllByTestId('msg-user').map((m) => m.textContent)).toEqual([
+      '初回の質問',
+      '次の質問',
+    ])
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
+    const body = await (fetchSpy.mock.calls[1][0] as Request).json()
+    expect(body).not.toHaveProperty('thread_id')
+    expect(body.scope).toMatchObject({ type: 'course', course_slug: 'llm-2026s' })
   })
 
   it('既存スレッドをhydrateしてメッセージを表示する', async () => {

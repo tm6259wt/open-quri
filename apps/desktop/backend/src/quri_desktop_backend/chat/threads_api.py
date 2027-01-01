@@ -180,8 +180,6 @@ async def get_thread(thread_id: UUID, repo: ThreadRepoDep) -> ThreadDetail:
     messages = [
         message for sequence in thread.sequences for message in _sequence_messages(sequence)
     ]
-    messages.sort(key=lambda m: m.sent_at)
-
     return ThreadDetail(
         id=thread.id.value,
         title=thread.title,

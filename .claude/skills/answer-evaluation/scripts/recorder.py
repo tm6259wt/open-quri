@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
+from itertools import chain
 from typing import Any
 
 import httpx
@@ -125,13 +126,16 @@ def _marked(asked: bytes, mark: str) -> bytes:
 
 def _count(exchanges: list[_Exchange]) -> list[Call]:
     calls: list[Call] = []
-    earlier: list[list[_Part]] = []
+    earlier: list[list[list[_Part]]] = []
     for exchange in exchanges:
         body = json.loads(exchange.asked)
-        parts = _parts(body)
-        repeated = max((_shared(parts, before) for before in earlier), default=0)
-        earlier.append(parts)
+        messages = _messages(body)
+        # OpenAI の既定も oMLX も頼みの終わりで覚えるので、途中まで同じでも使い回せない
+        known = max((len(b) for b in earlier if messages[: len(b)] == b), default=0)
+        parts, repeated = list(chain(*messages)), list(chain(*messages[:known]))
         complete = exchange.status == 200 and exchange.finished
+        if complete:
+            earlier.append(messages)
         reply, usage = _read_reply(exchange.replied, body.get("stream")) if complete else ("", {})
         calls.append(
             Call(
@@ -144,32 +148,28 @@ def _count(exchanges: list[_Exchange]) -> list[Call]:
                 text_tokens=_text_tokens(parts),
                 images=_images(parts),
                 reply_tokens=_tokens(reply),
-                repeated_text_tokens=_text_tokens(parts[:repeated]),
-                repeated_images=len(_images(parts[:repeated])),
+                repeated_text_tokens=_text_tokens(repeated),
+                repeated_images=len(_images(repeated)),
             )
         )
     return calls
 
 
-def _parts(body: dict[str, Any]) -> list[_Part]:
-    """AI に渡した物を、渡した順に並べる。考えた文は、OpenAI では次の頼みに入らないので含めない"""
-    parts = [_text(tool["function"]) for tool in body.get("tools") or []]
+def _messages(body: dict[str, Any]) -> list[list[_Part]]:
+    """AI に渡した物を、道具の一覧、発言の順に並べる。考えた文は、OpenAI では次の頼みに入らないので含めない"""
+    messages = [[_text(tool["function"]) for tool in body.get("tools") or []]]
     for message in body["messages"]:
         content = message.get("content") or []
-        parts += content if isinstance(content, list) else [_text(content)]
-        parts += [_text(call["function"]) for call in message.get("tool_calls") or []]
-    return parts
+        said = content if isinstance(content, list) else [_text(content)]
+        messages.append(
+            said + [_text(call["function"]) for call in message.get("tool_calls") or []]
+        )
+    return messages
 
 
 def _text(content: str | dict[str, Any]) -> _Part:
     text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
     return {"type": "text", "text": text}
-
-
-def _shared(parts: list[_Part], before: list[_Part]) -> int:
-    """先頭から同じ物がいくつ続くか"""
-    pairs = enumerate(zip(parts, before, strict=False))
-    return next((i for i, (a, b) in pairs if a != b), min(len(parts), len(before)))
 
 
 def _tokens(text: str) -> int:

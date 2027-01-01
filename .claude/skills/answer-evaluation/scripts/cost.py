@@ -38,7 +38,7 @@ class PerImage:
 
 @dataclass(frozen=True)
 class Cache:
-    """同じ書き出しの使い回し。from_tokens より短い頼みには入らない"""
+    """前の頼みの使い回し。from_tokens より短い頼みには入らない"""
 
     read: float
     write: float
@@ -90,7 +90,7 @@ def _model(data: dict[str, Any]) -> Model:
 
 
 def dollars(model: Model, call: Call, *, reuse: bool) -> float:
-    """AI を 1 回呼ぶ費用。reuse は、同じ質問の前の呼び出しと同じ書き出しの使い回しを入れるか"""
+    """AI を 1 回呼ぶ費用。reuse は、同じ質問の前の頼みの使い回しを入れるか"""
     images = [model.image.tokens(size) for size in call.images]
     asked = call.text_tokens + sum(images)
     spent = asked * model.input
@@ -105,8 +105,8 @@ def cost_tables(prices: Prices, answers: Sequence[Answer]) -> str:
     """1 回の質問の費用と、決めた人数が使ったときの 1 か月の費用"""
     note = (
         f"単価は {prices.checked} に調べた物で、1 ドル {prices.yen_per_dollar:g} 円。"
-        "AI の API の費用だけの平均。カッコは、同じ書き出しの使い回しが入ったとき。"
-        "使い回しでは、初めて送る分の単価が上がるので、1 回しか呼ばない質問は安くならない。"
+        "AI の API の費用だけの平均。カッコは、前の頼みの使い回しを入れたとき。"
+        "前の頼みを終わりまで含む頼みだけが安くなり、初めて送る分の単価は上がる。"
     )
     return "\n\n".join([note, *(_model_tables(prices, model, answers) for model in prices.models)])
 
