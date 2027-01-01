@@ -129,7 +129,9 @@ def _count(exchanges: list[_Exchange]) -> list[Call]:
     for exchange in exchanges:
         body = json.loads(exchange.asked)
         parts = _parts(body)
-        repeated = max((_shared(parts, before) for before in earlier), default=0)
+        # OpenAI の既定の使い回しも oMLX も、頼みの終わりまで読んだ所を覚える。
+        # 書き出しが同じでも終わりの言葉が違う頼みは、使い回せない。
+        repeated = max((len(b) for b in earlier if parts[: len(b)] == b), default=0)
         earlier.append(parts)
         complete = exchange.status == 200 and exchange.finished
         reply, usage = _read_reply(exchange.replied, body.get("stream")) if complete else ("", {})
@@ -164,12 +166,6 @@ def _parts(body: dict[str, Any]) -> list[_Part]:
 def _text(content: str | dict[str, Any]) -> _Part:
     text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
     return {"type": "text", "text": text}
-
-
-def _shared(parts: list[_Part], before: list[_Part]) -> int:
-    """先頭から同じ物がいくつ続くか"""
-    pairs = enumerate(zip(parts, before, strict=False))
-    return next((i for i, (a, b) in pairs if a != b), min(len(parts), len(before)))
 
 
 def _tokens(text: str) -> int:

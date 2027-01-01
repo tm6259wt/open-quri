@@ -130,7 +130,9 @@ class TestRecorder:
         assert calls[1].text_tokens > calls[0].text_tokens
         assert calls[2].text_tokens > 0
 
-    def test_同じ質問の前の呼び出しと先頭から同じだった分を残す(self, recorder: Recorder) -> None:
+    def test_同じ質問の前の頼みを終わりまで含んでいれば使い回せる分として残す(
+        self, recorder: Recorder
+    ) -> None:
         opening = {"role": "user", "content": [_picture(64, 32), _text("hello world")]}
         with recorder.capture() as calls:
             _say(recorder, opening)
@@ -142,6 +144,14 @@ class TestRecorder:
             (2, 1),
             (0, 0),
         ]
+
+    def test_終わりの言葉だけが違う頼みは使い回せる分に数えない(self, recorder: Recorder) -> None:
+        opening = {"role": "user", "content": [_picture(64, 32), _text("hello world")]}
+        with recorder.capture() as calls:
+            _say(recorder, opening, {"role": "user", "content": "write"})
+            _say(recorder, opening, {"role": "user", "content": "check"})
+
+        assert (calls[1].repeated_text_tokens, calls[1].repeated_images) == (0, 0)
 
     def test_別の質問の呼び出しとは比べない(self, recorder: Recorder) -> None:
         for _ in range(2):
