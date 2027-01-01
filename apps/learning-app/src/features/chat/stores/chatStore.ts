@@ -152,6 +152,8 @@ export interface SequenceMetadata {
 
 /** スレッドごとの状態 */
 export interface ThreadEntry {
+  /** サーバーが会話を作ったか。false の間、キーは送信時の仮 ID で、会話は手元にしかない */
+  confirmed: boolean
   status: 'idle' | 'streaming'
   messages: ChatMessage[]
   scope: ScopeRef | null
@@ -290,6 +292,7 @@ export const useChatStore = create<ChatState>()((set) => ({
       const next = new Map(state.threads)
       const existing = state.threads.get(key)
       next.set(key, {
+        confirmed: existing?.confirmed ?? true,
         status: 'idle',
         messages,
         scope: existing?.scope ?? null,
@@ -324,7 +327,7 @@ export const useChatStore = create<ChatState>()((set) => ({
       if (!entry) return state
       const next = new Map(state.threads)
       next.delete(requestToken)
-      next.set(threadId, entry)
+      next.set(threadId, { ...entry, confirmed: true })
       // リダイレクトは requestToken と threadId が異なる場合のみ（既存スレッドでは同一）
       const nextRedirects =
         requestToken !== threadId
@@ -343,6 +346,7 @@ export const useChatStore = create<ChatState>()((set) => ({
       const messages = entry?.messages ?? []
       const next = new Map(state.threads)
       next.set(key, {
+        confirmed: entry?.confirmed ?? false,
         status: entry?.status ?? 'idle',
         messages: [...messages, message],
         scope: entry?.scope ?? null,
@@ -536,7 +540,8 @@ export const useChatStore = create<ChatState>()((set) => ({
       const entry = state.threads.get(key)
       if (!entry) return state
       const next = new Map(state.threads)
-      next.set(key, { ...entry, versionStateIsStale: isStale })
+      // まだ会話ができていなければ、取り直す枝もない。印を付けると、2 度と送れなくなる
+      next.set(key, { ...entry, versionStateIsStale: isStale && entry.confirmed })
       return { threads: next }
     })
   },
@@ -563,6 +568,7 @@ export const useChatStore = create<ChatState>()((set) => ({
       if (state.threads.has(key)) return state
       const next = new Map(state.threads)
       next.set(key, {
+        confirmed: true,
         status: 'idle',
         messages,
         scope,
