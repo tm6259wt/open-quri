@@ -7,7 +7,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, assert_never
+from typing import assert_never
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, ModelRetry
@@ -235,8 +235,8 @@ _REGION = _Prompts(
 class PydanticAIFocusQuestionWriter:
     """作る、アプリで調べる、別の呼び出しで教材と照らす、の順に進め、だめなら作り直す（FocusQuestionWriter）
 
-    呼び出しごとに変わるのは最後のメッセージだけにする。指示と出力の型は要求の先頭に入るので、
-    変えると、手元のモデルがページと画像を読み直し、1 回につき 15 秒ほど余分にかかる。
+    手元のモデルがページと画像を読み直さずに済むのは、前の要求の末尾までキャッシュが一致するとき。
+    要求の先頭に入る推論の強さもそろえ、前の応答に続けて次の依頼を送る。
     """
 
     def __init__(self, model: Model, *, trace_sink: Callable[[QuestionTrace], None] | None = None):
@@ -260,11 +260,16 @@ class PydanticAIFocusQuestionWriter:
         task = prompts.write
         attempts: list[QuestionAttempt] = []
         decision = None
+        draft = None
         async with asyncio.timeout(_BUDGET_SECONDS):
             for left in reversed(range(_MAX_TRIES)):
                 start = time.monotonic()
                 try:
-                    text, problems = await self._draft(prompts, task, history, view, explanation)
+                    if draft is None:
+                        draft = await self._ask(
+                            prompts.instructions, task, history, (Question, NoQuestion)
+                        )
+                    text, problems = await self._check(prompts, draft, history, view, explanation)
                 except UnexpectedModelBehavior as exc:
                     # 手元のモデルは、まれに考え続けて上限に達する。同じ頼み方でも、次は返ることが多い
                     if not left:
@@ -275,6 +280,7 @@ class PydanticAIFocusQuestionWriter:
                 if text is None or not problems:
                     decision = text
                     break
+                draft = None
                 task = (
                     f"{prompts.write}\n\n[An earlier try]\n{text}\n"
                     "Problems that a check found:\n"
@@ -294,18 +300,15 @@ class PydanticAIFocusQuestionWriter:
             )
         return decision
 
-    async def _draft(
+    async def _check(
         self,
         prompts: _Prompts,
-        task: str,
+        draft: Question | NoQuestion,
         history: list[ModelRequest | ModelResponse],
         view: FocusView,
         explanation: str,
     ) -> tuple[str | None, list[str]]:
         """問いの案と、見つかった問題を返す。問いにできる例がないときは、案の代わりに None を返す。"""
-        draft = await self._ask(
-            prompts.instructions, task, history, (Question, NoQuestion), "medium"
-        )
         if isinstance(draft, NoQuestion):
             return None, [draft.reason]
         if problems := question_problems(draft.question, view, explanation):
@@ -315,7 +318,6 @@ class PydanticAIFocusQuestionWriter:
             f"{prompts.check}\n\n[Question to check]\n{draft.question}",
             history,
             (Fine, Problems),
-            "low",
         )
         return draft.question, check.problems if isinstance(check, Problems) else []
 
@@ -325,13 +327,12 @@ class PydanticAIFocusQuestionWriter:
         task: str,
         history: list[ModelRequest | ModelResponse],
         expected: tuple[type[_Output], ...],
-        thinking: Literal["low", "medium"],
     ) -> _Output:
         agent = Agent(
             self._model,
             output_type=[Question, NoQuestion, Fine, Problems],
             instructions=instructions,
-            model_settings=ModelSettings(thinking=thinking, max_tokens=_MAX_TOKENS),
+            model_settings=ModelSettings(thinking="medium", max_tokens=_MAX_TOKENS),
             # 上限に達した回のやり直しと掛け合わさるので、形の直しは 1 回にとどめる
             retries={"output": 1},
         )
@@ -342,4 +343,6 @@ class PydanticAIFocusQuestionWriter:
                 raise ModelRetry(f"Answer with {' or '.join(kind.__name__ for kind in expected)}.")
             return output
 
-        return (await agent.run(task, message_history=history)).output
+        result = await agent.run(task, message_history=history)
+        history.extend(result.new_messages())
+        return result.output

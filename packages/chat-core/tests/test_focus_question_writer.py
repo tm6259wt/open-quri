@@ -1,5 +1,6 @@
 """教材の例で考える問いを出す前の確認。"""
 
+from itertools import pairwise
 from uuid import uuid4
 
 import pytest
@@ -118,13 +119,16 @@ async def test_指摘と前の案を渡して作り直す(first):
     assert [item.text for item in records[0].tries] == [first, "何が起きますか？"]
 
 
-def _model(replies, calls):
+def _model(replies, calls, requests=None):
     def respond(messages, info):
         assert info.model_settings["max_tokens"] > 0
         assert "質問" in str(messages[0]) and "説明" in str(messages[1])
         assert "circle" not in info.instructions.lower()
         assert "囲ん" not in info.instructions
-        calls.append(messages[-1].parts[0].content)
+        assert info.model_request_parameters.thinking == "medium"
+        if requests is not None:
+            requests.append((messages.copy(), info))
+        calls.append(messages[-1].parts[-1].content)
         reply = replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
@@ -132,24 +136,55 @@ def _model(replies, calls):
         tool = next(tool for tool in info.output_tools if tool.name.endswith(kind))
         return ModelResponse(parts=[ToolCallPart(tool.name, args)])
 
-    return FunctionModel(respond)
+    return FunctionModel(respond, profile={"supports_thinking": True})
 
 
-async def test_作るときと照らすときで最後のメッセージより前を変えない():
-    heads = []
-
-    def respond(messages, info):
-        sent = [part.content for message in messages[:-1] for part in message.parts]
-        heads.append((info.instructions, info.output_tools, sent))
-        kind = "Question" if len(heads) == 1 else "Fine"
-        tool = next(tool for tool in info.output_tools if tool.name.endswith(f"_{kind}"))
-        args = {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}
-        return ModelResponse(parts=[ToolCallPart(tool.name, args if kind == "Question" else {})])
-
-    writer = PydanticAIFocusQuestionWriter(FunctionModel(respond))
+async def test_作成と確認と作り直しと再確認を同じ会話で続ける():
+    requests = []
+    replies = [
+        ("Question", {"question": "何が違いますか？", "main_point": "要点", "answer": "下書き"}),
+        ("Problems", {"problems": ["not answerable"]}),
+        ("Question", {"question": "何が起きますか？", "main_point": "要点", "answer": "下書き"}),
+        ("Fine", {}),
+    ]
+    writer = PydanticAIFocusQuestionWriter(_model(replies, [], requests))
     assert await writer.write(view=_VIEW, question="質問", explanation="説明") == "何が起きますか？"
-    write, check = heads
-    assert write == check
+    assert len(requests) == 4
+    for (previous, before), (current, after) in pairwise(requests):
+        assert current[:-2] == previous
+        assert isinstance(current[-2], ModelResponse)
+        assert after.instructions == before.instructions
+        assert after.output_tools == before.output_tools
+
+
+async def test_アプリが指摘したら案の直後に作り直す():
+    requests = []
+    replies = [
+        ("Question", {"question": "同じですか？", "main_point": "要点", "answer": "下書き"}),
+        ("NoQuestion", {"reason": "例がない"}),
+    ]
+    writer = PydanticAIFocusQuestionWriter(_model(replies, [], requests))
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") is None
+    draft, rewrite = [messages for messages, _ in requests]
+    assert rewrite[:-2] == draft
+    assert rewrite[-2].parts[0].args["question"] == "同じですか？"
+
+
+async def test_確認に失敗したら同じ確認を送り直して成功した分だけ引き継ぐ():
+    requests = []
+    replies = [
+        ("Question", {"question": "何が違いますか？", "main_point": "要点", "answer": "下書き"}),
+        UnexpectedModelBehavior("token limit"),
+        ("Problems", {"problems": ["not answerable"]}),
+        ("NoQuestion", {"reason": "例がない"}),
+    ]
+    writer = PydanticAIFocusQuestionWriter(_model(replies, [], requests))
+    assert await writer.write(view=_VIEW, question="質問", explanation="説明") is None
+    _, failed, retry, rewrite = [messages for messages, _ in requests]
+    assert failed[:-1] == retry[:-1]
+    assert failed[-1].parts[-1].content == retry[-1].parts[-1].content
+    assert rewrite[:-2] == retry
+    assert rewrite[-2].parts[0].args == {"problems": ["not answerable"]}
 
 
 async def test_二回作り直しても指摘が残れば出さない():
