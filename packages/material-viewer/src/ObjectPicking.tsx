@@ -214,7 +214,12 @@ export function ObjectPicking({
       select({ pageNumber, box }, (done) => cutOut(page, box, done))
     }
     const stop = gestures(page, hit, find, pick, move)
+    const scroll = (event: Event) => {
+      if (pointer && event.target instanceof Node && event.target.contains(page)) move(null)
+    }
+    document.addEventListener('scroll', scroll, true)
     return () => {
+      document.removeEventListener('scroll', scroll, true)
       active = false
       index.displayed.delete(pageNumber)
       setHover(null)
