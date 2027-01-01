@@ -20,7 +20,7 @@ from tests.conftest import parse_sse_events
 
 
 class UnfinishedChatEngine:
-    """「止まる」を含む質問では途中まで答えて待ち続け、「失敗」を含む質問では途中で例外を投げる
+    """「止まる」を含む質問では途中まで答えて再開を待ち、「失敗」を含む質問では途中で例外を投げる
 
     「教材」を含む質問では、答える前にツールを 2 つ同時に呼び、1 つだけが終わる。
     """
@@ -28,6 +28,7 @@ class UnfinishedChatEngine:
     def __init__(self) -> None:
         self.histories: list[tuple[str, ...]] = []
         self.answering = asyncio.Event()
+        self.resume = asyncio.Event()
 
     async def stream_response(
         self,
@@ -46,7 +47,8 @@ class UnfinishedChatEngine:
         yield TextDelta(content="途中まで")
         if "止まる" in message:
             self.answering.set()
-            await asyncio.Event().wait()
+            await self.resume.wait()
+            yield TextDelta(content="書いた回答の続き")
         if "失敗" in message:
             raise RuntimeError("回答を作れませんでした")
 
@@ -174,3 +176,23 @@ async def test_編集した質問の回答に失敗したら編集前の枝を�
     assert after["current_leaf_sequence_id"] == before["current_leaf_sequence_id"]
     # 編集した質問は、別のバージョンとして残る
     assert after["messages"][0]["sibling_count"] == 2
+
+
+async def test_後の質問に先に答えてもAIにも画面にも各質問の直後にその回答を渡す(
+    client: AsyncClient, send: Send, fake_engine: UnfinishedChatEngine
+) -> None:
+    first = asyncio.create_task(send("途中で止まる質問"))
+    try:
+        await asyncio.wait_for(fake_engine.answering.wait(), timeout=5)
+        thread_id = (await _only_thread(client))["id"]
+        await send("次の質問", thread_id=thread_id)
+    finally:
+        fake_engine.resume.set()
+        await first
+
+    await send("最後の質問", thread_id=thread_id)
+
+    in_pairs = ("途中で止まる質問", "途中まで書いた回答の続き", "次の質問", "途中まで")
+    assert fake_engine.histories[-1] == in_pairs
+    shown = (await client.get(f"/v1/threads/{thread_id}")).json()["messages"]
+    assert tuple(message["content"] for message in shown[:4]) == in_pairs
