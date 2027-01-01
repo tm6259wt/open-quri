@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from evaluate import Measurement, parser, prepare, read_sets
 from questions import Passage, Questions
-from records import EvaluationError
+from records import SIDES, Answer, EvaluationError, Heard, append_answer
 from versions import commit_of, environment, read_settings
 
 from src.config import AgentSettings
@@ -85,11 +85,28 @@ class TestUnmeasured:
             args.run(args)
 
     @pytest.mark.parametrize("command", ["sheet", "report", "cost"])
-    def test_返事が1つもないうちは数えない(self, tmp_path: Path, command: str) -> None:
+    @pytest.mark.parametrize("failures", [0, 2])
+    def test_返事が1つも出ていないうちは数えない(
+        self, tmp_path: Path, command: str, failures: int
+    ) -> None:
         MEASUREMENT.claim(tmp_path)
+        for side in SIDES[:failures]:
+            heard = Heard("", 300.0, error="300 秒、返事が来ない")
+            append_answer(
+                tmp_path / "answers.jsonl", Answer("lru", side, "passage", "p1", heard, ())
+            )
         args = parser().parse_args([command, str(tmp_path)])
 
         with pytest.raises(EvaluationError, match="まだ返事がありません"):
+            args.run(args)
+
+
+class TestYieldTo:
+    def test_待つ相手のログがなければ測り始めない(self, tmp_path: Path) -> None:
+        command = ["ask", str(tmp_path), "q.json", "--before", ".", "--after", "."]
+        args = parser().parse_args([*command, "--yield-to", str(tmp_path / "none.log")])
+
+        with pytest.raises(EvaluationError, match="none.log"):
             args.run(args)
 
 

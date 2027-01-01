@@ -83,6 +83,8 @@ def prepare(sets: Sequence[Questions], settings: AgentSettings, wait: Callable[[
 
 
 def _ask(args: argparse.Namespace) -> None:
+    if args.yield_to and not args.yield_to.exists():
+        raise EvaluationError(f"--yield-to のファイルがありません: {args.yield_to}")
     settings = read_settings(_DEMO_API)
     if settings.llm_provider != "omlx":
         raise EvaluationError("測れるのは、LLM_PROVIDER が omlx のときだけです")
@@ -118,7 +120,7 @@ def _wait_until_idle(log: Path) -> None:
 
 def _measured(out: Path) -> tuple[Measurement, list[Answer]]:
     measured, answers = Measurement.of(out), read_answers(out / "answers.jsonl")
-    if not answers:
+    if all(answer.heard.error for answer in answers):
         raise EvaluationError(f"まだ返事がありません: {out}")
     return measured, answers
 
