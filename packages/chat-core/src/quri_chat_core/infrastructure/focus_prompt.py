@@ -3,17 +3,11 @@
 説明するときと、説明のあとに問いを作るときで、同じ形を使う。
 """
 
-from dataclasses import replace
 from typing import assert_never
 
 from pydantic_ai.messages import BinaryContent
 
-from quri_chat_core.domain.value_objects.focus_view import (
-    FocusView,
-    PassageView,
-    RegionView,
-    focus_of,
-)
+from quri_chat_core.domain.value_objects.focus_view import FocusView, RegionView, focus_of
 from quri_chat_core.domain.value_objects.message_focus import (
     MaterialPage,
     MaterialPassage,
@@ -24,34 +18,25 @@ from quri_chat_core.domain.value_objects.message_focus import (
 type Prompt = str | list[str | BinaryContent]
 
 
-def _shares_page(view: FocusView, focus: MessageFocus | None) -> bool:
-    if isinstance(view, PassageView) and isinstance(focus, MaterialPassage):
-        return (view.passage.material_id, view.passage.page_number) == (
-            focus.material_id,
-            focus.page_number,
-        )
-    return focus_of(view) == focus
-
-
 def question_prompts(
     questions: list[tuple[MessageFocus | None, str]], view: FocusView | None
 ) -> list[Prompt]:
-    """同じページの質問が続く間は、モデルが前回の入力を再利用できる位置に本文と画像を置く。"""
+    """view の本文と画像を、同じ所について続けて聞いている質問のうち、最初の 1 つにだけ添える。
+
+    続きの質問が前回の入力をそのまま含むので、モデルは読み終えた教材を読み直さずに済む。
+    """
     start = len(questions)
-    if view:
-        while start and _shares_page(view, questions[start - 1][0]):
-            start -= 1
+    while view and start and questions[start - 1][0] == focus_of(view):
+        start -= 1
 
     prompts: list[Prompt] = []
     for index, (focus, words) in enumerate(questions):
-        if focus is None:
+        if view and index == start:
+            prompts.append(focus_prompt(view, words))
+        elif focus is None:
             prompts.append(words)
         elif index < start:
             prompts.append(f"{describe_focus(focus)}\n\n[Student]\n{words}")
-        elif index == start and view:
-            if isinstance(view, PassageView) and isinstance(focus, MaterialPassage):
-                view = replace(view, passage=focus)
-            prompts.append(focus_prompt(view, words))
         else:
             prompts.append(
                 f"[What the student is looking at]\n{describe_focus(focus, earlier=True)}"

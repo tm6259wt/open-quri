@@ -1740,15 +1740,14 @@ def _region_view() -> RegionView:
 
 
 @pytest.mark.parametrize(
-    ("view", "next_text", "subject"),
+    ("view", "subject"),
     [
-        (_pictured_view(), "別の文", "Passage: 「別の文」"),
-        (_pictured_view(), None, "Passage: 「選んだ文」"),
-        (_region_view(), None, "The student chose a part of this page."),
-        (_page_view(), None, "The student asks about this page."),
+        (_pictured_view(), "Passage: 「選んだ文」"),
+        (_region_view(), "The student chose a part of this page."),
+        (_page_view(), "The student asks about this page."),
     ],
 )
-async def test_同じページへの再質問は前回の送信内容に続ける(view, next_text, subject):
+async def test_同じ所への再質問は前回の送信内容に続ける(view, subject):
     requests = []
 
     async def respond(messages, info):
@@ -1766,8 +1765,6 @@ async def test_同じページへの再質問は前回の送信内容に続け�
             replace(_make_message(MessageRole.USER, question), focus=focus_of(view)),
             replace(_make_message(MessageRole.ASSISTANT, "説明"), passage_question="どう思う？"),
         )
-        if next_text:
-            view = replace(view, passage=replace(view.passage, text=next_text))
 
     (rules, first), (second_rules, second), (third_rules, third) = requests
     assert rules == second_rules == third_rules
@@ -1788,7 +1785,9 @@ async def test_同じページへの再質問は前回の送信内容に続け�
         ) == (2 if isinstance(view, RegionView) else 1)
 
 
-@pytest.mark.parametrize("interruption", ["別ページ", "別教材", "ページ全体", "選択なし"])
+@pytest.mark.parametrize(
+    "interruption", ["同じページの別の文", "別ページ", "別教材", "ページ全体", "選択なし"]
+)
 async def test_別の質問を挟んで同じ文に戻ったら今回だけに本文と画像を添える(interruption):
     prompts = []
 
@@ -1800,6 +1799,7 @@ async def test_別の質問を挟んで同じ文に戻ったら今回だけに�
 
     view = _pictured_view()
     middle = {
+        "同じページの別の文": replace(view.passage, text="別の文"),
         "別ページ": replace(view.passage, page_number=3),
         "別教材": replace(view.passage, material_id=uuid4()),
         "ページ全体": MaterialPage(view.passage.material_id, 2),
