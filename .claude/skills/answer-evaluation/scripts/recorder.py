@@ -129,8 +129,7 @@ def _count(exchanges: list[_Exchange]) -> list[Call]:
     for exchange in exchanges:
         body = json.loads(exchange.asked)
         parts = _parts(body)
-        # OpenAI の既定の使い回しも oMLX も、頼みの終わりまで読んだ所を覚える。
-        # 書き出しが同じでも終わりの言葉が違う頼みは、使い回せない。
+        # OpenAI の既定も oMLX も頼みの終わりで覚えるので、途中まで同じでも使い回せない
         repeated = max((len(b) for b in earlier if parts[: len(b)] == b), default=0)
         earlier.append(parts)
         complete = exchange.status == 200 and exchange.finished
