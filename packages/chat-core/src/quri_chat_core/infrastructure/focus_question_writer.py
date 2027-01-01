@@ -235,8 +235,9 @@ _REGION = _Prompts(
 class PydanticAIFocusQuestionWriter:
     """作る、アプリで調べる、別の呼び出しで教材と照らす、の順に進め、だめなら作り直す（FocusQuestionWriter）
 
-    呼び出しごとに変わるのは最後のメッセージだけにする。指示と出力の型は要求の先頭に入るので、
-    変えると、手元のモデルがページと画像を読み直し、1 回につき 15 秒ほど余分にかかる。
+    考える長さは要求の先頭に入る。作るときと照らすときで違うので、手元のモデルは照らすときに
+    ページと画像を読み直す（15 秒ほど）。長さをそろえて 1 つの会話の続きにすると読み直しは消えるが、
+    medium では書き直しが増えて遅くなり、low では問いが出にくくなった（docs/evaluation.md）。
     """
 
     def __init__(self, model: Model, *, trace_sink: Callable[[QuestionTrace], None] | None = None):
