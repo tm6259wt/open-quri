@@ -89,6 +89,17 @@ it('図の上では細い枠を見せ、余白に出たら消す', async () => {
   expect(page.querySelector('.quri-object-hover')).toBeNull()
 })
 
+it('マウスを動かさずに図をスクロールして余白に出ると枠が消え、また図を指すと枠が戻る', async () => {
+  const { page, view } = showPage()
+  fireEvent.pointerMove(page, point)
+  await waitFor(() => expect(page.querySelector('.quri-object-hover')).toBeInTheDocument())
+  vi.mocked(page.getBoundingClientRect).mockReturnValue(new DOMRect(0, -250, 1000, 562))
+  fireEvent.scroll(view.container)
+  expect(page.querySelector('.quri-object-hover')).toBeNull()
+  fireEvent.pointerMove(page, { ...point, clientY: 100 })
+  expect(page.querySelector('.quri-object-hover')).toBeInTheDocument()
+})
+
 function addWord(page: Element) {
   const layer = document.createElement('div')
   layer.className = 'textLayer'
