@@ -134,6 +134,14 @@ def _add_material(materials_dir: Path, filename: str) -> Path:
     return materials_dir / filename
 
 
+async def test_置き場所のフォルダがなければ作る(materials_dir: Path, tmp_path: Path) -> None:
+    output = tmp_path / "data" / "index.sqlite"
+
+    await build_index(materials_dir, output, FakeEmbedder())
+
+    assert output.is_file()
+
+
 async def test_PDFの白紙を飛ばして元のページ番号を記録する(
     materials_dir: Path, tmp_path: Path
 ) -> None:

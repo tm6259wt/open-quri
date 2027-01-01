@@ -130,7 +130,9 @@ class TestRecorder:
         assert calls[1].text_tokens > calls[0].text_tokens
         assert calls[2].text_tokens > 0
 
-    def test_同じ質問の前の呼び出しと先頭から同じだった分を残す(self, recorder: Recorder) -> None:
+    def test_同じ質問の前の頼みを終わりまで含んでいれば使い回せる分として残す(
+        self, recorder: Recorder
+    ) -> None:
         opening = {"role": "user", "content": [_picture(64, 32), _text("hello world")]}
         with recorder.capture() as calls:
             _say(recorder, opening)
@@ -142,6 +144,32 @@ class TestRecorder:
             (2, 1),
             (0, 0),
         ]
+
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            pytest.param(["check"], id="終わりの言葉だけが違う"),
+            pytest.param(["write", "again"], id="終わりの発言に文を足した"),
+        ],
+    )
+    def test_前の頼みを終わりの発言まで含まなければ使い回せる分に数えない(
+        self, recorder: Recorder, ending: list[str]
+    ) -> None:
+        opening = {"role": "user", "content": [_picture(64, 32), _text("hello world")]}
+        with recorder.capture() as calls:
+            _say(recorder, opening, {"role": "user", "content": [_text("write")]})
+            _say(recorder, opening, {"role": "user", "content": [_text(part) for part in ending]})
+
+        assert (calls[1].repeated_text_tokens, calls[1].repeated_images) == (0, 0)
+
+    def test_断られた頼みは次の頼みの使い回せる分にならない(self, recorder: Recorder) -> None:
+        refused = {"role": "user", "content": "断って"}
+        with recorder.capture() as calls:
+            _say(recorder, refused)
+            _say(recorder, refused, {"role": "user", "content": "hello world"})
+
+        assert calls[0].failed
+        assert calls[1].repeated_text_tokens == 0
 
     def test_別の質問の呼び出しとは比べない(self, recorder: Recorder) -> None:
         for _ in range(2):
