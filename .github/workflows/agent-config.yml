@@ -23,3 +23,24 @@ jobs:
             grep -q '^name:' "$skill/SKILL.md"
             grep -q '^description:' "$skill/SKILL.md"
           done
+
+  # docs/evaluation.md に載せる数を出す台本。demo-api の部品を使うので、その環境で流す
+  answer-evaluation:
+    name: Test answer-evaluation scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: apps/demo-api
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-uv
+
+      - name: Install project dependencies
+        run: uv sync --locked --no-build --all-extras
+
+      - name: Execute test suite
+        run: uv run --locked --no-build python -m pytest ../../.claude/skills/answer-evaluation/scripts
