@@ -235,8 +235,9 @@ _REGION = _Prompts(
 class PydanticAIFocusQuestionWriter:
     """作る、アプリで調べる、別の呼び出しで教材と照らす、の順に進め、だめなら作り直す（FocusQuestionWriter）
 
-    手元のモデルがページと画像を読み直さずに済むのは、前の要求の末尾までキャッシュが一致するとき。
-    要求の先頭に入る推論の強さもそろえ、前の応答に続けて次の依頼を送る。
+    手元のモデルも OpenAI も、前の要求を終わりまで含む要求でだけ、読み終えた分を使い回す。
+    ページと画像を 1 回だけ読めばよいように、どの呼び出しも前の呼び出しの続きにする。
+    指示、出力の型、考える長さも要求の先頭に入るので、途中で変えない。
     """
 
     def __init__(self, model: Model, *, trace_sink: Callable[[QuestionTrace], None] | None = None):
@@ -328,6 +329,7 @@ class PydanticAIFocusQuestionWriter:
         history: list[ModelRequest | ModelResponse],
         expected: tuple[type[_Output], ...],
     ) -> _Output:
+        """答えが返ったら、頼みと答えを history に足す。次の頼みは、この会話の続きになる。"""
         agent = Agent(
             self._model,
             output_type=[Question, NoQuestion, Fine, Problems],
