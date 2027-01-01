@@ -255,6 +255,8 @@ def _material_blocks(path: Path) -> Iterator[tuple[str, int | None]]:
 @contextmanager
 def _new_index(output_path: Path) -> Iterator[sqlite3.Connection]:
     """作りかけのファイルに書き、最後まで成功したときだけ前の索引と入れ替える"""
+    # data/ は git に入れていないので、取得したばかりのリポジトリにはない
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     # 名前を付け替えるだけで入れ替わるように、同じフォルダに作る
     building = output_path.with_name(f"{output_path.name}.building")
     building.unlink(missing_ok=True)
