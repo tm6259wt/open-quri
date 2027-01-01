@@ -6,7 +6,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -16,9 +16,11 @@ from cost import Prices, cost_tables
 from judging import make_sheet, read_verdicts
 from questions import Questions
 from recorder import recording
-from records import EvaluationError, Side, read_answers
+from records import Answer, EvaluationError, Side, read_answers
 from report import reasons_table, results_table
 from versions import commit_of, environment, read_settings, running
+
+from src.config import AgentSettings
 
 _SKILL = Path(__file__).resolve().parents[1]
 _DEMO_API = _SKILL.parents[2] / "apps/demo-api"
@@ -60,6 +62,26 @@ def read_sets(paths: Sequence[Path]) -> tuple[Questions, ...]:
     return sets
 
 
+def prepare(sets: Sequence[Questions], settings: AgentSettings, wait: Callable[[], None]) -> None:
+    """AI が答えるかを確かめ、足りない索引を作る。どちらも AI を使うので、その前に待つ"""
+
+    def run(*command: str | Path) -> None:
+        wait()
+        if subprocess.run(
+            [sys.executable, *command], cwd=_DEMO_API, env=environment(settings)
+        ).returncode:
+            raise EvaluationError(f"失敗しました: {Path(command[0]).name}")
+
+    # モデルを読み込ませておくためにも、先に 1 度答えさせる
+    run(_CHECK_AI)
+    for questions in sets:
+        index = Path(questions.index)
+        if not index.exists():
+            index.parent.mkdir(parents=True, exist_ok=True)
+            materials = ("--materials-dir", questions.materials)
+            run("scripts/build_index.py", *materials, "--output", index)
+
+
 def _ask(args: argparse.Namespace) -> None:
     settings = read_settings(_DEMO_API)
     if settings.llm_provider != "omlx":
@@ -69,27 +91,8 @@ def _ask(args: argparse.Namespace) -> None:
     commits = {side: commit_of(checkout) for side, checkout in checkouts.items()}
     Measurement(commits, settings.answer_agent_model_name, sets).claim(args.out)
 
-    def run(*command: str | Path) -> None:
-        if subprocess.run(
-            [sys.executable, *command], cwd=_DEMO_API, env=environment(settings)
-        ).returncode:
-            raise EvaluationError(f"失敗しました: {Path(command[0]).name}")
-
     wait = partial(_wait_until_idle, args.yield_to) if args.yield_to else lambda: None
-    wait()
-    # モデルを読み込ませておくためにも、先に 1 度答えさせる
-    run(_CHECK_AI)
-    for questions in sets:
-        if not Path(questions.index).exists():
-            Path(questions.index).parent.mkdir(parents=True, exist_ok=True)
-            run(
-                "scripts/build_index.py",
-                "--materials-dir",
-                questions.materials,
-                "--output",
-                questions.index,
-            )
-
+    prepare(sets, settings, wait)
     for questions in sets:
         with recording(settings.require_omlx_base_url()) as recorder:
             through = settings.model_copy(update={"omlx_base_url": recorder.url})
@@ -113,15 +116,21 @@ def _wait_until_idle(log: Path) -> None:
         time.sleep(left)
 
 
+def _measured(out: Path) -> tuple[Measurement, list[Answer]]:
+    measured, answers = Measurement.of(out), read_answers(out / "answers.jsonl")
+    if not answers:
+        raise EvaluationError(f"まだ返事がありません: {out}")
+    return measured, answers
+
+
 def _sheet(args: argparse.Namespace) -> None:
-    answers = read_answers(args.out / "answers.jsonl")
-    for questions in Measurement.of(args.out).questions:
+    measured, answers = _measured(args.out)
+    for questions in measured.questions:
         print(make_sheet(questions, answers, args.out))
 
 
 def _report(args: argparse.Namespace) -> None:
-    measured = Measurement.of(args.out)
-    answers = read_answers(args.out / "answers.jsonl")
+    measured, answers = _measured(args.out)
     judges = [
         [
             judged
@@ -136,8 +145,8 @@ def _report(args: argparse.Namespace) -> None:
 
 
 def _cost(args: argparse.Namespace) -> None:
-    print(f"AI は {Measurement.of(args.out).model}。", end="")
-    answers = read_answers(args.out / "answers.jsonl")
+    measured, answers = _measured(args.out)
+    print(f"AI は {measured.model}。", end="")
     print(cost_tables(Prices.from_file(_SKILL / "prices.json"), answers))
 
 

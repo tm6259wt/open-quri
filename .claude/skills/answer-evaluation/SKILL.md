@@ -43,7 +43,7 @@ git worktree add --detach ../open-quri-before <commit>
 .claude/skills/answer-evaluation/scripts/evaluate sheet apps/demo-api/data/evaluation/lru
 ```
 
-The command prints one folder per question set. Give each folder to two AIs in fresh sessions. Neither may be you or the model that answered, and two vendors are better than one. Tell them only the path, the name to sign with, and 「`brief.md` を読んで、そのとおりに判定してください」. Do not show them `keys/` or `answers.jsonl`, and do not say which version you hope for. Each AI writes `verdicts-<name>.json` into the folder.
+The command prints one folder per question set. Give each folder to two AIs in fresh sessions. Neither may be you or the model that answered, and two vendors are better than one. Tell them only the path, the name to sign with, and 「`brief.md` を読んで、そのとおりに判定してください」. Do not show them `keys/` or `answers.jsonl`. Do not say what changed either: the sheet hides the version, but an AI that knows the change can tell the versions apart by their style. Each AI writes `verdicts-<name>.json` into the folder.
 
 ## 4. Read the result
 

@@ -7,10 +7,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from evaluate import Measurement, parser, read_sets
+from evaluate import Measurement, parser, prepare, read_sets
 from questions import Passage, Questions
 from records import EvaluationError
 from versions import commit_of, environment, read_settings
+
+from src.config import AgentSettings
 
 QUESTIONS = Questions("lru", "i", "m", "c", "l", (Passage("p1", 1, "文", ("a",)),), ())
 MEASUREMENT = Measurement({"before": "aaa", "after": "bbb"}, "model", (QUESTIONS,))
@@ -81,6 +83,32 @@ class TestUnmeasured:
 
         with pytest.raises(EvaluationError, match="まだ ask をしていない"):
             args.run(args)
+
+    @pytest.mark.parametrize("command", ["sheet", "report", "cost"])
+    def test_返事が1つもないうちは数えない(self, tmp_path: Path, command: str) -> None:
+        MEASUREMENT.claim(tmp_path)
+        args = parser().parse_args([command, str(tmp_path)])
+
+        with pytest.raises(EvaluationError, match="まだ返事がありません"):
+            args.run(args)
+
+
+class TestPrepare:
+    def test_AIを使う準備のたびにほかのアプリを待つ(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        order: list[str] = []
+
+        def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            order.append(Path(command[1]).name)
+            return subprocess.CompletedProcess(command, 0)
+
+        monkeypatch.setattr(subprocess, "run", run)
+        questions = replace(QUESTIONS, index=str(tmp_path / "data/lru.sqlite"))
+
+        prepare((questions,), AgentSettings(_env_file=None), lambda: order.append("待つ"))
+
+        assert order == ["待つ", "check_ai.py", "待つ", "build_index.py"]
 
 
 class TestArguments:
