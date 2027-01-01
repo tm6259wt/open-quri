@@ -145,11 +145,20 @@ class TestRecorder:
             (0, 0),
         ]
 
-    def test_終わりの言葉だけが違う頼みは使い回せる分に数えない(self, recorder: Recorder) -> None:
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            pytest.param(["check"], id="終わりの言葉だけが違う"),
+            pytest.param(["write", "again"], id="終わりの発言に文を足した"),
+        ],
+    )
+    def test_前の頼みを終わりの発言まで含まなければ使い回せる分に数えない(
+        self, recorder: Recorder, ending: list[str]
+    ) -> None:
         opening = {"role": "user", "content": [_picture(64, 32), _text("hello world")]}
         with recorder.capture() as calls:
-            _say(recorder, opening, {"role": "user", "content": "write"})
-            _say(recorder, opening, {"role": "user", "content": "check"})
+            _say(recorder, opening, {"role": "user", "content": [_text("write")]})
+            _say(recorder, opening, {"role": "user", "content": [_text(part) for part in ending]})
 
         assert (calls[1].repeated_text_tokens, calls[1].repeated_images) == (0, 0)
 

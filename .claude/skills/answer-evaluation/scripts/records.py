@@ -35,7 +35,7 @@ class Call:
     text_tokens: int
     images: tuple[tuple[int, int], ...]
     reply_tokens: int
-    # 渡した物の先頭が、同じ質問の前の頼みをまるごと含むときの、その分
+    # 渡した物が、同じ質問の前の頼みを終わりの発言まで含むときの、その分
     repeated_text_tokens: int
     repeated_images: int
 
