@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# evaluate.py を、この作業場所の demo-api の環境で動かす。相対パスは、呼んだ場所から数える
+set -eu
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+demo_api="$(cd "$scripts/../../../../apps/demo-api" && pwd)"
+PYTHONPATH="$demo_api" exec uv run --locked --project "$demo_api" python "$scripts/evaluate.py" "$@"

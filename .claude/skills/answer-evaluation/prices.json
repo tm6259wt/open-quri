@@ -1,0 +1,48 @@
+{
+  "checked": "2027-01-01",
+  "yen_per_dollar": {
+    "rate": 162,
+    "source": "https://www.xe.com/currencycharts/?from=USD&to=JPY"
+  },
+  "models": [
+    {
+      "name": "gpt-5.6-luna",
+      "input": 0.2,
+      "output": 1.2,
+      "image": { "pixels": 32, "tokens_each": 1.2 },
+      "cache": { "read": 0.02, "write": 0.25, "from_tokens": 1024 },
+      "sources": [
+        "https://developers.openai.com/api/docs/pricing",
+        "https://developers.openai.com/api/docs/guides/images-vision",
+        "https://developers.openai.com/api/docs/guides/prompt-caching"
+      ]
+    },
+    {
+      "name": "gemini-3.5-flash-lite",
+      "input": 0.3,
+      "output": 2.5,
+      "image": { "tokens": 1120 },
+      "cache": null,
+      "sources": [
+        "https://aistudio.google.com/docs/pricing",
+        "https://aistudio.google.com/docs/media-resolution"
+      ]
+    }
+  ],
+  "usage": {
+    "people": 200000,
+    "questions_per_person": {
+      "いまの本番と同じ使われ方（1 人が年 4 回）": 4.08,
+      "全員が、いま使っている人と同じだけ聞く（1 人が年 9 回）": 8.94,
+      "混んだ週の使われ方が 1 年続く（1 人が年 50 回）": 50
+    },
+    "why": [
+      "登録 7,552 人、チャットを使った人 3,446 人、発話 30,816 件を 1 年分とみなした。30,816 ÷ 7,552 = 4.08、30,816 ÷ 3,446 = 8.94",
+      "受講生が 1 万人以上で、週に 1 万件以上のやり取りがあった週があるので、多い場合を 1 人が週に 1 回とした"
+    ],
+    "sources": [
+      "https://docswell.com/s/matsuo-lab_llm/ZE1W9N-Paper&HacksVol.93",
+      "https://reseed.resemom.jp/article/2026/12/22/14846.html"
+    ]
+  }
+}
