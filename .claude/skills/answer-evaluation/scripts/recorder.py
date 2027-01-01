@@ -132,9 +132,10 @@ def _count(exchanges: list[_Exchange]) -> list[Call]:
         messages = _messages(body)
         # OpenAI の既定も oMLX も頼みの終わりで覚えるので、途中まで同じでも使い回せない
         known = max((len(b) for b in earlier if messages[: len(b)] == b), default=0)
-        earlier.append(messages)
         parts, repeated = list(chain(*messages)), list(chain(*messages[:known]))
         complete = exchange.status == 200 and exchange.finished
+        if complete:
+            earlier.append(messages)
         reply, usage = _read_reply(exchange.replied, body.get("stream")) if complete else ("", {})
         calls.append(
             Call(

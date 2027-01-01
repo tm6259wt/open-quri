@@ -162,6 +162,15 @@ class TestRecorder:
 
         assert (calls[1].repeated_text_tokens, calls[1].repeated_images) == (0, 0)
 
+    def test_断られた頼みは次の頼みの使い回せる分にならない(self, recorder: Recorder) -> None:
+        refused = {"role": "user", "content": "断って"}
+        with recorder.capture() as calls:
+            _say(recorder, refused)
+            _say(recorder, refused, {"role": "user", "content": "hello world"})
+
+        assert calls[0].failed
+        assert calls[1].repeated_text_tokens == 0
+
     def test_別の質問の呼び出しとは比べない(self, recorder: Recorder) -> None:
         for _ in range(2):
             with recorder.capture() as calls:
