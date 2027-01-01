@@ -15,18 +15,50 @@ from quri_chat_core.domain.value_objects.message_focus import (
     MessageFocus,
 )
 
+type Prompt = str | list[str | BinaryContent]
 
-def describe_focus(focus: MessageFocus) -> str:
+
+def question_prompts(
+    questions: list[tuple[MessageFocus | None, str]], view: FocusView | None
+) -> list[Prompt]:
+    """view の本文と画像を、同じ所について続けて聞いている質問のうち、最初の 1 つにだけ添える。
+
+    続きの質問が前回の入力をそのまま含むので、モデルは読み終えた教材を読み直さずに済む。
+    """
+    start = len(questions)
+    while view and start and questions[start - 1][0] == focus_of(view):
+        start -= 1
+
+    prompts: list[Prompt] = []
+    for index, (focus, words) in enumerate(questions):
+        if view and index == start:
+            prompts.append(focus_prompt(view, words))
+        elif focus is None:
+            prompts.append(words)
+        elif index < start:
+            prompts.append(f"{describe_focus(focus)}\n\n[Student]\n{words}")
+        else:
+            prompts.append(
+                f"[What the student is looking at]\n{describe_focus(focus, earlier=True)}"
+                f"\n\n[Student]\n{words}"
+            )
+    return prompts
+
+
+def describe_focus(focus: MessageFocus, *, earlier: bool = False) -> str:
+    page = f"Page: {focus.page_number}"
+    if earlier:
+        page += " (its texts and picture are in the earlier message)"
     if isinstance(focus, MaterialRegion):
-        return f"Page: {focus.page_number}\nThe student chose a part of this page."
+        return f"{page}\nThe student chose a part of this page."
     if isinstance(focus, MaterialPage):
-        return f"Page: {focus.page_number}\nThe student asks about this page."
+        return f"{page}\nThe student asks about this page."
     if isinstance(focus, MaterialPassage):
-        return f"Page: {focus.page_number}\nPassage: 「{focus.text}」"
+        return f"{page}\nPassage: 「{focus.text}」"
     assert_never(focus)
 
 
-def focus_prompt(view: FocusView, message: str) -> str | list[str | BinaryContent]:
+def focus_prompt(view: FocusView, message: str) -> Prompt:
     pages = "\n".join(f"--- p.{page.page_number} ---\n{page.text}" for page in view.pages)
     context = (
         f"[What the student is looking at]\nMaterial: {view.material_title}\n"

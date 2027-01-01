@@ -52,6 +52,7 @@ from quri_chat_core.domain.value_objects.focus_view import (
     PageView,
     PassageView,
     RegionView,
+    focus_of,
 )
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
@@ -80,7 +81,7 @@ from quri_chat_core.infrastructure.figure_instructions import (
     figure_capabilities,
 )
 from quri_chat_core.infrastructure.figure_review import FigureBlockReviewer, review_figure
-from quri_chat_core.infrastructure.focus_prompt import describe_focus, focus_prompt
+from quri_chat_core.infrastructure.focus_prompt import Prompt, question_prompts
 from quri_chat_core.infrastructure.page_instructions import page_rules
 from quri_chat_core.infrastructure.passage_instructions import passage_rules
 from quri_chat_core.infrastructure.region_instructions import REGION_RULES
@@ -380,11 +381,9 @@ class PydanticAIChatEngine:
             capabilities=list(self._capabilities),
         )
 
-        pydantic_history = self._convert_history(history)
-
         logger.info(
             "エージェント開始: history=%d件",
-            len(pydantic_history),
+            len(history),
         )
 
         event_queue: asyncio.Queue[ChatEngineEvent | None] = asyncio.Queue()
@@ -518,8 +517,9 @@ class PydanticAIChatEngine:
                         )
 
         async def _run(view: FocusView | None) -> AgentRunResult[str]:
+            pydantic_history, prompt = self._convert_messages(history, message, view)
             return await agent.run(
-                focus_prompt(view, message) if view else message,
+                prompt,
                 model_settings=_thinking(view),
                 deps=deps,
                 message_history=pydantic_history,
@@ -681,18 +681,19 @@ class PydanticAIChatEngine:
 
         return base + scope_line
 
-    def _convert_history(self, history: tuple[Message, ...]) -> list[ModelRequest | ModelResponse]:
-        """ドメインメッセージを Pydantic AI メッセージ履歴に変換する"""
+    def _convert_messages(
+        self, history: tuple[Message, ...], message: str, view: FocusView | None
+    ) -> tuple[list[ModelRequest | ModelResponse], Prompt]:
+        questions = [(msg.focus, msg.content) for msg in history if msg.role == MessageRole.USER]
+        questions.append((focus_of(view) if view else None, message))
+        prompts = iter(question_prompts(questions, view))
         pydantic_history: list[ModelRequest | ModelResponse] = []
         for msg in history:
             if msg.role == MessageRole.USER:
-                content = msg.content
-                if msg.focus:
-                    content = f"{describe_focus(msg.focus)}\n\n[Student]\n{content}"
-                pydantic_history.append(ModelRequest(parts=[UserPromptPart(content=content)]))
+                pydantic_history.append(ModelRequest(parts=[UserPromptPart(content=next(prompts))]))
             elif msg.role == MessageRole.ASSISTANT:
                 content = msg.content
                 if msg.passage_question:
                     content += f"\n\n{msg.passage_question}"
                 pydantic_history.append(ModelResponse(parts=[TextPart(content=content)]))
-        return pydantic_history
+        return pydantic_history, next(prompts)

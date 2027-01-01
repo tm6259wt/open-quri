@@ -3,6 +3,7 @@
 import json
 import logging
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -41,8 +42,15 @@ from quri_chat_core.domain.value_objects.focus_view import (
     PageText,
     PageView,
     PassageView,
+    RegionView,
+    focus_of,
 )
-from quri_chat_core.domain.value_objects.message_focus import MaterialPage, MaterialPassage
+from quri_chat_core.domain.value_objects.message_focus import (
+    MaterialPage,
+    MaterialPassage,
+    MaterialRegion,
+    PageBox,
+)
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.message_role import MessageRole
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
@@ -779,11 +787,13 @@ class TestFiguresEnabled:
 
 
 class TestConvertHistory:
-    """_convert_history のユニットテスト"""
+    """会話履歴の変換"""
 
     def test_user_message_becomes_model_request(self) -> None:
         engine = PydanticAIChatEngine.__new__(PydanticAIChatEngine)
-        result = engine._convert_history((_make_message(MessageRole.USER, "こんにちは"),))
+        result, _ = engine._convert_messages(
+            (_make_message(MessageRole.USER, "こんにちは"),), "質問", None
+        )
         assert len(result) == 1
         assert isinstance(result[0], ModelRequest)
         assert isinstance(result[0].parts[0], UserPromptPart)
@@ -791,7 +801,9 @@ class TestConvertHistory:
 
     def test_assistant_message_becomes_model_response(self) -> None:
         engine = PydanticAIChatEngine.__new__(PydanticAIChatEngine)
-        result = engine._convert_history((_make_message(MessageRole.ASSISTANT, "AIの回答"),))
+        result, _ = engine._convert_messages(
+            (_make_message(MessageRole.ASSISTANT, "AIの回答"),), "質問", None
+        )
         assert len(result) == 1
         assert isinstance(result[0], ModelResponse)
         assert isinstance(result[0].parts[0], TextPart)
@@ -804,7 +816,7 @@ class TestConvertHistory:
             _make_message(MessageRole.ASSISTANT, "A1"),
             _make_message(MessageRole.USER, "Q2"),
         )
-        result = engine._convert_history(history)
+        result, _ = engine._convert_messages(history, "質問", None)
         assert len(result) == 3
         assert isinstance(result[0], ModelRequest)
         assert isinstance(result[1], ModelResponse)
@@ -816,7 +828,7 @@ class TestConvertHistory:
             _make_message(MessageRole.SYSTEM, "system"),
             _make_message(MessageRole.TOOL, "tool_result"),
         )
-        result = engine._convert_history(history)
+        result, _ = engine._convert_messages(history, "質問", None)
         assert result == []
 
 
@@ -1638,7 +1650,7 @@ class TestFigureKindsEnabled:
         assert "".join(e.content for e in events if isinstance(e, TextDelta)) == "答えです。"
 
 
-async def test_ページの文字は最後の質問だけに_選んだ文はそれぞれの質問に添える() -> None:
+async def test_教材が変われば今回の本文と各質問で選んだ文を送る() -> None:
     requests = []
 
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
@@ -1717,6 +1729,122 @@ def _page_view() -> PageView:
     )
 
 
+def _region_view() -> RegionView:
+    return RegionView(
+        MaterialRegion(uuid4(), 2, PageBox(0, 0, 0.2, 0.3)),
+        "教材",
+        (PageText(2, "本文"),),
+        PagePicture(b"page", "image/png", 1280, 720),
+        PagePicture(b"crop", "image/png", 600, 500),
+    )
+
+
+@pytest.mark.parametrize(
+    ("view", "subject"),
+    [
+        (_pictured_view(), "Passage: 「選んだ文」"),
+        (_region_view(), "The student chose a part of this page."),
+        (_page_view(), "The student asks about this page."),
+    ],
+)
+async def test_同じ所への再質問は前回の送信内容に続ける(view, subject):
+    requests = []
+
+    async def respond(messages, info):
+        requests.append(
+            (info.instructions, [(m.kind, p.content) for m in messages for p in m.parts])
+        )
+        yield "説明"
+
+    engine = PydanticAIChatEngine(model=FunctionModel(stream_function=respond))
+    history = ()
+    for question in ("最初の質問", "もう少しかんたんに", "例えば？"):
+        async for _ in engine.stream_response(question, history, focus_view=view):
+            pass
+        history += (
+            replace(_make_message(MessageRole.USER, question), focus=focus_of(view)),
+            replace(_make_message(MessageRole.ASSISTANT, "説明"), passage_question="どう思う？"),
+        )
+
+    (rules, first), (second_rules, second), (third_rules, third) = requests
+    assert rules == second_rules == third_rules
+    assert second[:-2] == first
+    assert third[:-2] == second
+    assert second[-2] == ("response", "説明\n\nどう思う？")
+    assert second[-1] == (
+        "request",
+        "[What the student is looking at]\nPage: 2 (its texts and picture are in the earlier message)\n"
+        f"{subject}\n\n[Student]\nもう少しかんたんに",
+    )
+    for _, request in requests:
+        assert sum(
+            isinstance(item, BinaryContent)
+            for _, part in request
+            if isinstance(part, list)
+            for item in part
+        ) == (2 if isinstance(view, RegionView) else 1)
+
+
+@pytest.mark.parametrize(
+    "interruption", ["同じページの別の文", "別ページ", "別教材", "ページ全体", "選択なし"]
+)
+async def test_別の質問を挟んで同じ文に戻ったら今回だけに本文と画像を添える(interruption):
+    prompts = []
+
+    async def respond(messages, _info):
+        prompts.extend(
+            p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)
+        )
+        yield "説明"
+
+    view = _pictured_view()
+    middle = {
+        "同じページの別の文": replace(view.passage, text="別の文"),
+        "別ページ": replace(view.passage, page_number=3),
+        "別教材": replace(view.passage, material_id=uuid4()),
+        "ページ全体": MaterialPage(view.passage.material_id, 2),
+        "選択なし": None,
+    }[interruption]
+    history = tuple(
+        replace(_make_message(MessageRole.USER, "以前"), focus=focus)
+        for focus in (view.passage, middle)
+    )
+    engine = PydanticAIChatEngine(model=FunctionModel(stream_function=respond))
+    async for _ in engine.stream_response("今回", history, focus_view=view):
+        pass
+    first, other, current = prompts
+    assert first == "Page: 2\nPassage: 「選んだ文」\n\n[Student]\n以前"
+    assert isinstance(other, str) and "本文" not in other
+    assert "本文" in current[0]
+    assert current[1:] == [BinaryContent(data=b"png", media_type="image/png"), "[Student]\n今回"]
+
+
+@pytest.mark.parametrize("view", [_pictured_view(), _page_view()])
+async def test_履歴にある画像を拒まれたら本文を残して一度だけ再送する(view):
+    requests = []
+
+    async def respond(messages, _info):
+        requests.append(
+            [p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)]
+        )
+        if len(requests) == 1:
+            raise ModelHTTPError(415, "text-only")
+        yield "説明"
+
+    engine = PydanticAIChatEngine(model=FunctionModel(stream_function=respond))
+    history = (
+        _make_message(MessageRole.USER, "選択なし"),
+        replace(_make_message(MessageRole.USER, "前の質問"), focus=focus_of(view)),
+        _make_message(MessageRole.ASSISTANT, "前の説明"),
+    )
+    async for _ in engine.stream_response("続き", history, focus_view=view):
+        pass
+    (_, pictured, follow_up), retry = requests
+    assert isinstance(pictured[1], BinaryContent)
+    assert isinstance(follow_up, str)
+    assert retry == ["選択なし", f"{pictured[0]}\n\n{pictured[2]}", follow_up]
+
+
 @pytest.mark.parametrize("view", [_pictured_view(), _page_view()])
 @pytest.mark.parametrize("status", [400, 415, 422])
 async def test_画像拒否なら一度だけ文字で再送する(
@@ -1786,10 +1914,7 @@ async def test_教材の問いがある説明だけ末尾に問いを添えて�
     assert answers == ["説明", "説明\n\n何が変わりますか？"]
 
 
-async def test_選んだ所の画像は今回だけページと拡大の順に渡す():
-    from quri_chat_core.domain.value_objects.focus_view import RegionView
-    from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
-
+async def test_選んだ所を変えたら今回の画像だけをページと拡大の順に渡す():
     prompts = []
     thinking = []
 
@@ -1805,14 +1930,8 @@ async def test_選んだ所の画像は今回だけページと拡大の順に�
         thinking.append(info.model_request_parameters.thinking)
         yield "説明"
 
-    region = MaterialRegion(uuid4(), 2, PageBox(0, 0, 0.2, 0.3))
-    view = RegionView(
-        region,
-        "教材",
-        (PageText(2, "本文"),),
-        PagePicture(b"page", "image/png", 1280, 720),
-        PagePicture(b"crop", "image/png", 600, 500),
-    )
+    view = _region_view()
+    region = replace(view.region, box=PageBox(0.1, 0, 0.2, 0.3))
     history = (
         Message(MessageId(uuid4()), MessageRole.USER, "以前", datetime.now(UTC), focus=region),
     )
@@ -1833,9 +1952,6 @@ async def test_選んだ所の画像は今回だけページと拡大の順に�
 
 
 async def test_選んだ所の画像をモデルが拒んだら文字だけでは再送しない():
-    from quri_chat_core.domain.value_objects.focus_view import RegionView
-    from quri_chat_core.domain.value_objects.message_focus import MaterialRegion, PageBox
-
     calls = 0
 
     async def respond(_messages, _info):
@@ -1855,7 +1971,7 @@ async def test_選んだ所の画像をモデルが拒んだら文字だけで�
     assert calls == 1
 
 
-async def test_ページ全体の質問は履歴にはページ番号と対象だけを残す():
+async def test_別のページ全体を聞いたら履歴にはページ番号と対象だけを残す():
     prompts = []
 
     async def respond(messages, info):
@@ -1870,7 +1986,13 @@ async def test_ページ全体の質問は履歴にはページ番号と対象�
 
     view = _page_view()
     history = (
-        Message(MessageId(uuid4()), MessageRole.USER, "以前", datetime.now(UTC), focus=view.page),
+        Message(
+            MessageId(uuid4()),
+            MessageRole.USER,
+            "以前",
+            datetime.now(UTC),
+            focus=replace(view.page, page_number=1),
+        ),
     )
     model = FunctionModel(stream_function=respond, profile={"supports_thinking": True})
     engine = PydanticAIChatEngine(model=model)
@@ -1878,7 +2000,7 @@ async def test_ページ全体の質問は履歴にはページ番号と対象�
         pass
     subject = "Page: 2\nThe student asks about this page."
     assert prompts == [
-        f"{subject}\n\n[Student]\n以前",
+        "Page: 1\nThe student asks about this page.\n\n[Student]\n以前",
         [
             f"[What the student is looking at]\nMaterial: 教材\n{subject}\n\nTexts of the pages:\n--- p.2 ---\n本文",
             BinaryContent(data=b"page", media_type="image/png"),
