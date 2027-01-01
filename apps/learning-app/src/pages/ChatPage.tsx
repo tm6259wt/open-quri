@@ -59,7 +59,7 @@ export default function ChatPage() {
     'get',
     '/v1/threads/{thread_id}',
     { params: { path: { thread_id: threadId! } } },
-    { enabled: !!threadId && !redirectTo, staleTime: 30_000 }
+    { enabled: !!threadId && !redirectTo && thread?.confirmed !== false, staleTime: 30_000 }
   )
 
   // ストリーミング状態（threadId で追跡）

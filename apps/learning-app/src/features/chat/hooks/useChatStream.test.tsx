@@ -144,6 +144,104 @@ describe('useChatStream', () => {
     await waitForStreamComplete('srv-1')
   })
 
+  it('初回の応答が503でも仮IDで会話を取得せずに再送できる', async () => {
+    const fetchSpy = mockSSEFetch('retry', 'real').mockResolvedValueOnce(
+      new Response(null, { status: 503 })
+    )
+    const { result } = renderHook(() => useChatStream(), { wrapper: TestWrapper })
+    const threadId = result.current.sendMessage('最初')
+    await waitForStreamComplete(threadId)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    result.current.sendMessage('もう一度', { threadId })
+    await waitForStreamComplete('real')
+    expect(await getRequestBody(fetchSpy, 1)).not.toHaveProperty('thread_id')
+  })
+
+  it.each([
+    ['会話ができる前に止めた', () => Promise.reject(new DOMException('', 'AbortError'))],
+    [
+      '会話ができる前に途切れた',
+      () =>
+        Promise.resolve(
+          new Response('data: {"type":"start","messageId":"m"}\n\n', {
+            headers: { 'Content-Type': 'text/event-stream' },
+          })
+        ),
+    ],
+  ])('%s初回の質問も、同じ画面から送り直せる', async (_, respond) => {
+    const fetchSpy = mockSSEFetch('retry', 'real').mockImplementationOnce(respond)
+    const { result } = renderHook(() => useChatStream(), { wrapper: TestWrapper })
+    const threadId = result.current.sendMessage('最初')
+    await waitForStreamComplete(threadId)
+    result.current.sendMessage('もう一度', { threadId })
+    await waitForStreamComplete('real')
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(await getRequestBody(fetchSpy, 1)).not.toHaveProperty('thread_id')
+  })
+
+  it('既存の会話で質問を拒否された後も同じIDで送る', async () => {
+    const fetchSpy = mockSSEFetch('retry', 'real').mockResolvedValueOnce(
+      new Response(null, { status: 422 })
+    )
+    useChatStore.getState().hydrateThread('real', [], null)
+    const { result } = renderHook(() => useChatStream(), { wrapper: TestWrapper })
+    result.current.sendMessage('最初', { threadId: 'real' })
+    await waitForStreamComplete('real')
+    expect(useChatStore.getState().threads.get('real')?.error).toContain('422')
+    result.current.sendMessage('もう一度', { threadId: 'real' })
+    await waitForStreamComplete('real')
+    expect((await getRequestBody(fetchSpy, 1)).thread_id).toBe('real')
+  })
+
+  it('選択した文と表示ページで続けて拒否されても、同じ講義で再送して確定後は実IDを使う', async () => {
+    const fetchSpy = mockSSEFetch('accepted', 'real', '説明')
+      .mockResolvedValueOnce(new Response(null, { status: 422 }))
+      .mockResolvedValueOnce(new Response(null, { status: 422 }))
+    const { result } = renderHook(() => useChatStream(), { wrapper: TestWrapper })
+    const scope = { type: 'lecture' as const, courseSlug: 'c', lectureSlug: 'l', label: '講義' }
+    const focus = {
+      type: 'material_passage' as const,
+      material_id: 'pdf',
+      page_number: 2,
+      text: '文',
+    }
+    const location = { segments: [{ type: 'material' as const, id: 'pdf', page_number: 3 }] }
+    const threadId = result.current.sendMessage('この文は？', { scope, focus })
+    await waitForStreamComplete(threadId)
+    expect((await getRequestBody(fetchSpy)).focus).toEqual(focus)
+    expect(useChatStore.getState().threads.get(threadId)?.error).toContain('422')
+
+    const second = result.current.sendMessage('このページは？', { threadId, scope, location })
+    await waitForStreamComplete(threadId)
+    const retry = await getRequestBody(fetchSpy, 1)
+    expect(retry).not.toHaveProperty('thread_id')
+    expect(retry).not.toHaveProperty('focus')
+    expect(retry.location).toEqual(location)
+    expect(useChatStore.getState().threads.get(threadId)?.error).toContain('422')
+
+    const third = result.current.sendMessage('概要は？', { threadId })
+    expect(useChatStore.getState().threads.get(threadId)?.error).toBeNull()
+    await waitForStreamComplete('real')
+    const accepted = await getRequestBody(fetchSpy, 2)
+    expect(accepted).not.toHaveProperty('thread_id')
+    expect(accepted.scope).toMatchObject({ type: 'lecture', course_slug: 'c', lecture_slug: 'l' })
+    expect(new Set([threadId, second, third]).size).toBe(3)
+    const { threads } = useChatStore.getState()
+    expect([...threads.keys()]).toEqual(['real'])
+    expect(threads.get('real')?.messages.map((m) => m.content)).toEqual([
+      'この文は？',
+      'このページは？',
+      '概要は？',
+      '説明',
+    ])
+
+    result.current.sendMessage('続きは？', { threadId: 'real', scope })
+    await waitForStreamComplete('real')
+    const next = await getRequestBody(fetchSpy, 3)
+    expect(next.thread_id).toBe('real')
+    expect(next).not.toHaveProperty('scope')
+  })
+
   it('新規スレッドでメッセージ送信するとthreads Mapにユーザーメッセージが追加される', async () => {
     const requestId = 'req-123'
     vi.spyOn(await import('../stores/chatStore'), 'generateId').mockReturnValue(requestId)
