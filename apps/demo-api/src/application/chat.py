@@ -334,11 +334,8 @@ class ChatUseCase:
     def _extract_history_from_sequences(
         self, sequences: tuple[Sequence, ...]
     ) -> tuple[Message, ...]:
-        """sequence 列の全メッセージを sent_at 昇順で1本の履歴に平坦化する"""
-        messages: list[Message] = []
-        for sequence in sequences:
-            messages.extend(sequence.messages)
-        return tuple(sorted(messages, key=lambda m: m.sent_at))
+        """回答の完了順が入れ替わっても、質問と回答を組にしてパス順に並べる。"""
+        return tuple(message for sequence in sequences for message in sequence.messages)
 
 
 async def _sort_page(
