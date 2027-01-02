@@ -29,7 +29,7 @@
 /*
   タップターゲット: <lg(1024px) で最小ヒット領域 44px を確保する（設計方針 6 の横断基準）。
   デスクトップ（lg+）では何もせず、密なナビ等の見た目を変えない。
-  - tap-target:   アイコンのみのボタンを 44×44 の正方形にする
+  - tap-target:   ボタン固有のサイズ指定があっても、幅と高さをそれぞれ 44px 以上にする
   - tap-target-y: アイコン+テキストのボタンを高さ 44 だけ確保する（幅はテキスト依存）
 */
 @utility tap-target {
@@ -37,8 +37,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 2.75rem;
-    block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
   }
 }
 
