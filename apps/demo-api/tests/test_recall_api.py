@@ -787,3 +787,62 @@ async def test_別の接続で失敗が確定して頼み直したら最初の�
         await asyncio.wait_for(writer.calls.get(), 3)
         await writer.results.put(RecallQuestion("頼み直した問い", "答え"))
         assert (await _result(client))["question"]["question"] == "頼み直した問い"
+
+
+async def test_作れなかった所を別の説明から残し直すとその説明の話から作る(
+    agent_settings: AgentSettings, index_conn: sqlite3.Connection, passage: dict, advance
+) -> None:
+    writer = _Writer()
+    async with _running(agent_settings, index_conn, writer) as client:
+        before = await _ask(client, passage, "書き直す前")
+        saved = (await client.post(_ITEMS, json=_explanation(before["id"]))).json()
+        await writer.results.put(None)
+        await advance(3)
+        await _result(client)
+        assert [t.question for t in writer.calls.get_nowait()["talks"]] == ["書き直す前"]
+        after = await _ask(
+            client, passage, "書き直した後", thread_id=before["thread"], parent={"type": "root"}
+        )
+        again = (await client.post(_ITEMS, json=_explanation(after["id"]))).json()
+        assert again["id"] == saved["id"]
+        await advance(3)
+        request = await asyncio.wait_for(writer.calls.get(), 3)
+        assert [t.question for t in request["talks"]] == ["書き直した後"]
+
+
+async def test_選んだ文から残すと閉じている枝の話を渡さない(
+    client: AsyncClient, passage: dict, agent_app: FastAPI
+) -> None:
+    opened = await _ask(client, passage, "開いている枝")
+    thread = opened["thread"]
+    await _ask(client, passage, "閉じている枝", thread_id=thread, parent={"type": "root"})
+    response = await client.put(f"/v1/threads/{thread}/sequences/{opened['sequence_id']}/active")
+    assert response.status_code == 204
+    await client.post(_ITEMS, json=_keep(passage))
+    [saved] = await agent_app.state.recall.active()
+    talks, _ = await agent_app.state.thread_repo.get_recall_talks(saved.focus, None)
+    assert [t.question for t in talks] == ["開いている枝"]
+
+
+@pytest.mark.parametrize("text", ["選んだ文", "別の文"])
+async def test_同じ所か日にあるのが作れなかった所だけなら消した問いを戻せる(
+    agent_settings: AgentSettings,
+    index_conn: sqlite3.Connection,
+    passage: dict,
+    advance,
+    text: str,
+) -> None:
+    writer = _Writer()
+    async with _running(agent_settings, index_conn, writer) as client:
+        first = (await client.post(_ITEMS, json=_keep(passage))).json()
+        await writer.results.put(RecallQuestion("問い", "答え"))
+        await advance(3)
+        ready = await _result(client)
+        path = f"{_ITEMS}/{first['id']}"
+        await client.delete(path)
+        await client.post(_ITEMS, json=_keep(passage | {"text": text}))
+        await writer.results.put(None)
+        assert (await _result(client))["status"] == "unwritten"
+        restored = await client.post(f"{path}/restore")
+        assert restored.status_code == 200
+        assert (await client.get(_LIST)).json()["items"] == [ready]
