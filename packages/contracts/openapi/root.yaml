@@ -30,7 +30,105 @@ tags:
     description: チャットAPI
   - name: health
     description: ヘルスチェック
+  - name: recall
+    description: 思い出したい所の管理
 paths:
+  /v1/users/me/recall:
+    get:
+      operationId: getRecallOverview
+      summary: 思い出したい所を一覧で見る
+      description: demo-api のみ。残した所を新しい順で返す。
+      tags: [recall]
+      x-authz-gate: exists(course[member])
+      x-authz-filter: recall_item[owner]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 残した所の一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallOverview'
+        '404':
+          description: 機能が無効
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/recall-items:
+    post:
+      operationId: keepRecallItem
+      summary: 思い出したい所を残す
+      description: demo-api のみ。学ぶ人の朝 4 時を境に 1 日に 1 つ残せる。
+      tags: [recall]
+      x-authz-gate: exists(course[member])
+      x-authz-filter: recall_item[owner]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeepRecallItemRequest'
+      responses:
+        '201':
+          description: 新しく残した所
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallItem'
+        '200':
+          description: すでに残してある所
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallItem'
+        '404':
+          description: 機能が無効、対象の説明がない、または教材のページが読めない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 今日の一つがすでにある
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallDayTaken'
+        '422':
+          description: リクエストが不正
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/recall-items/{recall_item_id}:
+    delete:
+      operationId: removeRecallItem
+      summary: 残した所を消す
+      description: demo-api のみ。すでに一覧から外れていれば何もしない。
+      tags: [recall]
+      x-authz-gate: exists(course[member])
+      x-authz-filter: recall_item[owner]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recall_item_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: 一覧から外れた
+        '404':
+          description: 機能が無効、または記録がない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /health:
     get:
       operationId: healthCheck
@@ -103,7 +201,7 @@ paths:
       operationId: getMyUserSettings
       summary: 自分のユーザー設定を取得する
       description: |
-        認証ユーザー本人のユーザー設定を返す。現状は `display_locale` (表示言語) のみを含む。
+        認証ユーザー本人のユーザー設定を返す。思い出したい所を残せるときは表示言語に加えて `recall_enabled` も含む。
         ユーザー設定は `PUT /v1/users/me` 時に必ず作成されるため、本エンドポイント到達時点で
         必ず存在する前提。
       tags:
@@ -1842,6 +1940,18 @@ components:
       $ref: schemas/users.yaml#/AvailableLocalesResponse
     EnsureCurrentUserResponse:
       $ref: schemas/users.yaml#/EnsureCurrentUserResponse
+    KeepExplanationRequest:
+      $ref: schemas/recall.yaml#/KeepExplanationRequest
+    KeepPassageRequest:
+      $ref: schemas/recall.yaml#/KeepPassageRequest
+    KeepRecallItemRequest:
+      $ref: schemas/recall.yaml#/KeepRecallItemRequest
+    RecallDayTaken:
+      $ref: schemas/recall.yaml#/RecallDayTaken
+    RecallItem:
+      $ref: schemas/recall.yaml#/RecallItem
+    RecallOverview:
+      $ref: schemas/recall.yaml#/RecallOverview
   securitySchemes:
     bearerAuth:
       type: http

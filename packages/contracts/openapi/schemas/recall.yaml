@@ -1,0 +1,85 @@
+RecallItem:
+  type: object
+  required: [id, status, focus, title, counted_on]
+  properties:
+    id:
+      type: string
+      format: uuid
+    status:
+      type: string
+      const: writing
+    focus:
+      $ref: 'chat.yaml#/MessageFocus'
+    title:
+      type: string
+      description: 本やスライドの題（教材が属する講義の題）。
+    counted_on:
+      type: string
+      format: date
+      description: どの日の一つとして残したか。
+RecallOverview:
+  type: object
+  required: [items]
+  properties:
+    items:
+      type: array
+      description: 残した時刻が新しい順。
+      items:
+        $ref: '#/RecallItem'
+KeepRecallItemRequest:
+  oneOf:
+    - $ref: '#/KeepExplanationRequest'
+    - $ref: '#/KeepPassageRequest'
+  discriminator:
+    propertyName: type
+    mapping:
+      explanation: '#/KeepExplanationRequest'
+      passage: '#/KeepPassageRequest'
+KeepExplanationRequest:
+  type: object
+  additionalProperties: false
+  required: [type, message_id, utc_offset_minutes]
+  properties:
+    type:
+      type: string
+      const: explanation
+    message_id:
+      type: string
+      format: uuid
+      description: 残したい所を説明した回答の ID。
+    utc_offset_minutes:
+      type: integer
+      minimum: -840
+      maximum: 840
+      description: UTC に足すと学ぶ人の時刻になる分数。
+    replaces:
+      type: string
+      format: uuid
+      description: 入れ替えを決めたときに見ていた記録の ID。
+KeepPassageRequest:
+  type: object
+  additionalProperties: false
+  required: [type, passage, utc_offset_minutes]
+  properties:
+    type:
+      type: string
+      const: passage
+    passage:
+      $ref: 'chat.yaml#/MaterialPassage'
+    utc_offset_minutes:
+      type: integer
+      minimum: -840
+      maximum: 840
+      description: UTC に足すと学ぶ人の時刻になる分数。
+    replaces:
+      type: string
+      format: uuid
+      description: 入れ替えを決めたときに見ていた記録の ID。
+RecallDayTaken:
+  type: object
+  required: [detail, current]
+  properties:
+    detail:
+      type: string
+    current:
+      $ref: '#/RecallItem'

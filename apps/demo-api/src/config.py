@@ -24,6 +24,7 @@ class AgentSettings(BaseSettings):
     chat_db_path: str = "data/chat.sqlite"
     materials_dir: str = "data/materials"
     passage_help_enabled: bool = True
+    recall_enabled: bool = False
     public_base_url: str = "http://localhost:8001"
     cors_origins: str = "http://localhost:5173"
     # 1 にすると、質問ごとに回答までの流れをターミナルと quri_trace_file（JSONL）に書き出す

@@ -42,6 +42,7 @@ MATERIALS_DIR=data/materials           # 既定値（教材ファイルの静的
 PUBLIC_BASE_URL=http://localhost:8001  # 既定値（教材ファイルの配信 URL に使う）
 CORS_ORIGINS=http://localhost:5173     # 既定値（learning-app の dev サーバ origin。複数はカンマ区切り）
 PASSAGE_HELP_ENABLED=true              # 既定値（公開 PDF で選んだ文や選んだ所について質問できる）
+# RECALL_ENABLED=true                 # 思い出したい所を残す（既定は無効）
 QURI_TRACE=1                           # 任意（回答までの流れを書き出す。後述「トレースを読む」）
 QURI_TRACE_FILE=data/traces.jsonl      # 既定値（トレースの書き出し先）
 
@@ -131,6 +132,25 @@ AI が教材を読み直さずに済むので、2 つ目からの回答が早く
 `PASSAGE_HELP_ENABLED=false` にすると、`focus` 付きの質問を HTTP 422 で、問いの作成を HTTP 404 で断ります。
 保存済みの会話は引き続き読めます。教材詳細の `passage_help_enabled` は、
 設定が有効で教材が公開 PDF のときだけ `true` になります。
+
+## 思い出したい所を残す
+
+`RECALL_ENABLED=true` で起動し、`PASSAGE_HELP_ENABLED` も有効なときだけ、
+`GET /v1/users/me/settings` が `recall_enabled: true` を返します。
+無効なときはこの項目を省き、以下の 3 つの API は 404 を返します。
+
+- `POST /v1/recall-items` で、公開 PDF から選んだ文（`type: passage` と `passage`）か、
+  説明の元になった文・範囲・ページ全体（`type: explanation` と回答の `message_id`）を残します。
+  どちらも UTC に足す分数 `utc_offset_minutes`（日本なら 540）を添えます。
+  説明が見つからないときやページが読めないときは 404 です。
+- `GET /v1/users/me/recall` で、残した所を新しい順に取得します。
+- `DELETE /v1/recall-items/{recall_item_id}` で一覧から消します。すでに消した場合も 204、未知の ID は 404 です。
+
+朝 4 時から翌朝 4 時までに 1 つ残せます。新しく残すと 201、同じ所なら元の記録を 200 で返します。
+その日に別の所を残していると 409 で `current` にその記録を返します。
+入れ替えるときは確認した記録の ID を `replaces` に指定してください。
+別の画面で入れ替わっていれば再び 409、消えていればそのまま残せます。
+今は `status: writing` で保存するところまでで、問いはまだ作りません。
 
 ## トレースを読む
 

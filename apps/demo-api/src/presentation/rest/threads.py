@@ -1,7 +1,5 @@
 """スレッド API ルート"""
 
-from dataclasses import asdict
-from typing import assert_never
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -12,7 +10,6 @@ from py_models import (
     ContextReference1,
     ContextReference2,
     MessageFeedbackType,
-    MessageFocus,
     MessageRole,
     PassageQuestion,
     Scope,
@@ -38,18 +35,13 @@ from quri_chat_core.domain.value_objects.context_reference import MaterialRefere
 from quri_chat_core.domain.value_objects.message_feedback_type import (
     MessageFeedbackType as DomainMessageFeedbackType,
 )
-from quri_chat_core.domain.value_objects.message_focus import (
-    MaterialPage,
-    MaterialPassage,
-    MaterialRegion,
-)
-from quri_chat_core.domain.value_objects.message_focus import MessageFocus as DomainMessageFocus
 from quri_chat_core.domain.value_objects.message_role import MessageRole as DomainMessageRole
 from quri_chat_core.domain.value_objects.scope import CourseScope, LectureScope
 from quri_chat_core.domain.value_objects.scope import Scope as DomainScope
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 
+from src.focus_contract import focus_to_contract
 from src.presentation.rest.dependencies import SINGLE_USER, ThreadRepoDep
 
 router = APIRouter(prefix="/v1/threads", tags=["chat"])
@@ -85,22 +77,6 @@ def _domain_reference_to_contract(ref: DomainContextReference) -> ContextReferen
             probing_result_id=ref.probing_result_id,  # type: ignore[union-attr]
         )
     )
-
-
-def _focus_to_contract(focus: DomainMessageFocus | None) -> dict[str, MessageFocus]:
-    """ChatMessage に渡す focus。付いていなければ空にして、応答の項目ごと省かせる"""
-    if focus is None:
-        return {}
-    match focus:
-        case MaterialRegion():
-            kind = "material_region"
-        case MaterialPage():
-            kind = "material_page"
-        case MaterialPassage():
-            kind = "material_passage"
-        case _:
-            assert_never(focus)
-    return {"focus": MessageFocus.model_validate({"type": kind, **asdict(focus)})}
 
 
 def _domain_feedback_to_contract(
@@ -202,7 +178,7 @@ async def get_thread(thread_id: UUID, repo: ThreadRepoDep) -> ThreadDetail:
                         if message.passage_question
                         else {}
                     ),
-                    **_focus_to_contract(message.focus),
+                    **({"focus": focus_to_contract(message.focus)} if message.focus else {}),
                     trace_steps=msg_trace_steps,
                     sent_at=message.sent_at,
                     feedback=_domain_feedback_to_contract(message.feedback),

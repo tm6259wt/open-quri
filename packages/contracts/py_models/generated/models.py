@@ -661,6 +661,9 @@ class MessageFeedbackRequest(BaseModel):
 
 class UserSettings(BaseModel):
     display_locale: DisplayLocale
+    recall_enabled: Annotated[
+        bool | None, Field(description="思い出したい所を残せるときだけ true を返す。")
+    ] = None
 
 
 class UpdateUserSettingsRequest(BaseModel):
@@ -685,6 +688,54 @@ class EnsureCurrentUserResponse(BaseModel):
             examples=["550e8400-e29b-41d4-a716-446655440000"],
         ),
     ]
+
+
+class KeepExplanationRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["explanation"]
+    message_id: Annotated[UUID, Field(description="残したい所を説明した回答の ID。")]
+    utc_offset_minutes: Annotated[
+        int, Field(description="UTC に足すと学ぶ人の時刻になる分数。", ge=-840, le=840)
+    ]
+    replaces: Annotated[
+        UUID | None, Field(description="入れ替えを決めたときに見ていた記録の ID。")
+    ] = None
+
+
+class KeepPassageRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["passage"]
+    passage: MaterialPassage
+    utc_offset_minutes: Annotated[
+        int, Field(description="UTC に足すと学ぶ人の時刻になる分数。", ge=-840, le=840)
+    ]
+    replaces: Annotated[
+        UUID | None, Field(description="入れ替えを決めたときに見ていた記録の ID。")
+    ] = None
+
+
+class KeepRecallItemRequest(RootModel[KeepExplanationRequest | KeepPassageRequest]):
+    root: Annotated[
+        KeepExplanationRequest | KeepPassageRequest, Field(discriminator="type")
+    ]
+
+
+class RecallItem(BaseModel):
+    id: UUID
+    status: Literal["writing"]
+    focus: MessageFocus
+    title: Annotated[
+        str, Field(description="本やスライドの題（教材が属する講義の題）。")
+    ]
+    counted_on: Annotated[date, Field(description="どの日の一つとして残したか。")]
+
+
+class RecallOverview(BaseModel):
+    items: Annotated[list[RecallItem], Field(description="残した時刻が新しい順。")]
 
 
 class CourseDetail(BaseModel):
@@ -1089,6 +1140,11 @@ class MyInstructorQuestionsResponse(BaseModel):
     next_cursor: Annotated[
         str | None, Field(description="次ページ取得用 cursor。最終ページでは null。")
     ]
+
+
+class RecallDayTaken(BaseModel):
+    detail: str
+    current: RecallItem
 
 
 class LectureDetail(BaseModel):

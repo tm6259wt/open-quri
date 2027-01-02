@@ -1,6 +1,6 @@
 """ユーザー管理 API ルート"""
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from py_models import (
     AvailableLocalesResponse,
     CourseWithLectures,
@@ -30,11 +30,14 @@ async def ensure_current_user() -> EnsureCurrentUserResponse:
     return EnsureCurrentUserResponse(external_id=DEMO_USER_EXTERNAL_ID)
 
 
-@router.get("/me/settings", response_model=UserSettings)
-async def get_my_user_settings(thread_repo: ThreadRepoDep) -> UserSettings:
+@router.get("/me/settings", response_model=UserSettings, response_model_exclude_none=True)
+async def get_my_user_settings(thread_repo: ThreadRepoDep, request: Request) -> UserSettings:
     """ユーザー設定を取得する"""
     locale = await thread_repo.get_display_locale()
-    return UserSettings(display_locale=DisplayLocale(locale))
+    return UserSettings(
+        display_locale=DisplayLocale(locale),
+        recall_enabled=True if request.app.state.recall_enabled else None,
+    )
 
 
 @router.patch("/me/settings", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
