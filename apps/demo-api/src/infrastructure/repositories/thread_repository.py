@@ -49,6 +49,7 @@ from quri_chat_core.domain.value_objects.parent_ref import (
     ParentRef,
     SequenceParent,
 )
+from quri_chat_core.domain.value_objects.recall_question import RecallTalk
 from quri_chat_core.domain.value_objects.scope import CourseScope, LectureScope, Scope
 from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.sequence_type import SequenceType
@@ -271,6 +272,13 @@ def _path_from_root(leaf: int, seq_by_internal: dict[int, sqlite3.Row]) -> list[
     return path
 
 
+def _active_leaf(start: int, sequences: dict[int, sqlite3.Row]) -> int:
+    leaf = start
+    while (child := sequences[leaf]["active_child_sequence_id"]) in sequences:
+        leaf = child
+    return leaf
+
+
 def _to_sequence(
     internal_id: int,
     seq_by_internal: dict[int, sqlite3.Row],
@@ -433,6 +441,53 @@ class SqliteThreadRepository(ThreadRepository):
         """説明の後に問いを作ったかにかかわらず、元の質問の対象を返す。"""
         _, focus = await self._run(self._explanation_source, message_id)
         return focus
+
+    async def get_recall_talks(
+        self, focus: MessageFocus, explanation_id: MessageId | None
+    ) -> tuple[list[RecallTalk], datetime | None]:
+        return await self._run(self._recall_talks, focus, explanation_id)
+
+    def _recall_talks(
+        self, focus: MessageFocus, explanation_id: MessageId | None
+    ) -> tuple[list[RecallTalk], datetime | None]:
+        if explanation_id is not None:
+            anchor = self._conn.execute(
+                """SELECT s.id, s.thread_id FROM sequences s
+                   JOIN messages a ON a.sequence_id=s.id AND a.role='assistant'
+                   WHERE a.external_id=?""",
+                (str(explanation_id.value),),
+            ).fetchone()
+        elif isinstance(focus, MaterialPassage):
+            anchor = self._conn.execute(
+                """SELECT s.id, s.thread_id FROM message_focus f
+                   JOIN messages q ON q.id=f.message_id
+                   JOIN sequences s ON s.id=q.sequence_id
+                   JOIN messages a ON a.sequence_id=s.id AND a.role='assistant'
+                   WHERE f.material_id=? AND f.page_number=? AND f.text=?
+                   ORDER BY a.sent_at DESC, a.id DESC LIMIT 1""",
+                (str(focus.material_id), focus.page_number, focus.text),
+            ).fetchone()
+        else:
+            return [], None
+        if anchor is None:
+            return [], None
+
+        # 別の枝に移っていても、残した説明の先だけは最後に開いた側をたどる。
+        rows = self._conn.execute(
+            "SELECT id, parent_sequence_id, active_child_sequence_id FROM sequences WHERE thread_id=?",
+            (anchor["thread_id"],),
+        )
+        sequences = {row["id"]: row for row in rows}
+        messages = self._messages_by_sequence(anchor["thread_id"])
+        leaf = _active_leaf(anchor["id"], sequences)
+        talks = []
+        until = None
+        for seq in _path_from_root(leaf, sequences):
+            pair = messages.get(seq, [])
+            if len(pair) == 2 and pair[0].focus == focus and pair[1].role == MessageRole.ASSISTANT:
+                talks.append(RecallTalk(pair[0].content, pair[1].content))
+                until = pair[1].sent_at
+        return talks, until
 
     def _explanation_source(self, message_id: MessageId) -> tuple[sqlite3.Row, MessageFocus]:
         row = self._conn.execute(
@@ -642,12 +697,7 @@ class SqliteThreadRepository(ThreadRepository):
                 parent = seq_by_internal[parent]["parent_sequence_id"]
 
             # 下向き: target から active_child を末端まで辿る（target 以下は上の更新で変わらない）
-            leaf = target_internal
-            while True:
-                next_child = seq_by_internal[leaf]["active_child_sequence_id"]
-                if next_child is None or next_child not in seq_by_internal:
-                    break
-                leaf = next_child
+            leaf = _active_leaf(target_internal, seq_by_internal)
 
             self._conn.execute(
                 "UPDATE threads SET current_leaf_sequence_id = ?, updated_at = ? WHERE id = ?",

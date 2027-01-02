@@ -129,6 +129,134 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /v1/recall-items/{recall_item_id}/rewrite:
+    post:
+      operationId: rewriteRecallItem
+      summary: 作れなかった問いをもう一度頼む
+      description: demo-api のみ。作れなかった問いをもう一度頼む。
+      tags: [recall]
+      x-authz-gate: exists(course[member])
+      x-authz-filter: recall_item[owner]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recall_item_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RewriteRecallItemRequest'
+      responses:
+        '200':
+          description: 操作後の記録
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallItem'
+        '404':
+          description: 機能が無効、または記録がない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 一覧にない、作成中、またはすでに問いがある
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: リクエストが不正
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/recall-items/{recall_item_id}/restore:
+    post:
+      operationId: restoreRecallItem
+      summary: 消した問いを戻す
+      description: demo-api のみ。消した問いを戻す。
+      tags: [recall]
+      x-authz-gate: exists(course[member])
+      x-authz-filter: recall_item[owner]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recall_item_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 操作後の記録
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallItem'
+        '404':
+          description: 機能が無効、または記録がない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 消した問いではない、または同じ日か同じ所にすでに残している
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: リクエストが不正
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/recall-items/{recall_item_id}/seen:
+    put:
+      operationId: markRecallItemSeen
+      summary: 問いの作成結果を見た印を付ける
+      description: demo-api のみ。問いの作成結果を見た印を付ける。
+      tags: [recall]
+      x-authz-gate: exists(course[member])
+      x-authz-filter: recall_item[owner]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: recall_item_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: 見た印が付いた
+        '404':
+          description: 機能が無効、または記録がない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 一覧にない、またはまだ作成中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: リクエストが不正
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /health:
     get:
       operationId: healthCheck
@@ -1950,6 +2078,18 @@ components:
       $ref: schemas/recall.yaml#/RecallDayTaken
     RecallItem:
       $ref: schemas/recall.yaml#/RecallItem
+    RecallQuestion:
+      $ref: schemas/recall.yaml#/RecallQuestion
+    RecallFailureReason:
+      $ref: schemas/recall.yaml#/RecallFailureReason
+    RewriteRecallItemRequest:
+      $ref: schemas/recall.yaml#/RewriteRecallItemRequest
+    WritingRecallItem:
+      $ref: schemas/recall.yaml#/WritingRecallItem
+    UnwrittenRecallItem:
+      $ref: schemas/recall.yaml#/UnwrittenRecallItem
+    ScheduledRecallItem:
+      $ref: schemas/recall.yaml#/ScheduledRecallItem
     RecallOverview:
       $ref: schemas/recall.yaml#/RecallOverview
   securitySchemes:

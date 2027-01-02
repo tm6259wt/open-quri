@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -10,6 +11,7 @@ from quri_chat_core.domain.value_objects.message_focus import MessageFocus
 from quri_chat_core.domain.value_objects.message_id import MessageId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 
+from src.application.answering import Answering
 from src.application.focus_reader import FocusReader
 
 
@@ -58,7 +60,9 @@ class FocusQuestions:
         reader: FocusReader,
         writer: FocusQuestionWriter,
         record: Callable[[MessageId, Explanation, Decision], None] | None = None,
+        answering: Answering | None = None,
     ):
+        self._answering = answering
         self._record = record
         self._repo = repo
         self._reader = reader
@@ -103,13 +107,14 @@ class FocusQuestions:
         source = await self._repo.get_explanation(message_id)
         if isinstance(source, Decision):
             return source.text
-        view = await self._reader.read(source.focus)
-        try:
-            text = await self._writer.write(
-                view=view, question=source.question, explanation=source.explanation
-            )
-        except Exception as exc:
-            raise QuestionGenerationError from exc
+        with self._answering.hold() if self._answering else nullcontext():
+            view = await self._reader.read(source.focus)
+            try:
+                text = await self._writer.write(
+                    view=view, question=source.question, explanation=source.explanation
+                )
+            except Exception as exc:
+                raise QuestionGenerationError from exc
         pending.writing = False
         decision = Decision(text)
         await self._repo.save_decision(message_id, decision)

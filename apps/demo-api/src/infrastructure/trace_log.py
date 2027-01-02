@@ -42,6 +42,7 @@ from quri_chat_core.infrastructure.focus_question_writer import QuestionTrace
 from quri_chat_core.infrastructure.trace_record import TraceRecord
 
 from src.application.focus_questions import Decision, Explanation
+from src.application.recall import RecallItem
 
 logger = logging.getLogger(__name__)
 
@@ -331,6 +332,25 @@ class TraceLog:
             )
         except OSError:
             logger.exception("問いのトレースを書き出せませんでした: %s", self._trace_file)
+
+    def complete_recall(self, item: RecallItem, talks: int, outcome: str, elapsed_s: float) -> None:
+        trace = self._question.get()
+        self._question.set(None)
+        try:
+            self._append(
+                {
+                    "kind": "recall_question",
+                    "ts": _local_time(datetime.now(UTC)),
+                    "item_id": str(item.id),
+                    "page": item.focus.page_number,
+                    "talks": talks,
+                    "outcome": outcome,
+                    "elapsed_s": round(elapsed_s, 3),
+                    **(asdict(trace) if trace else {"tries": []}),
+                }
+            )
+        except OSError as exc:
+            logger.warning("思い出す問いの記録を書けませんでした: %s", type(exc).__name__)
 
     def begin(self) -> None:
         """この質問の記録を受け取る準備をする"""
