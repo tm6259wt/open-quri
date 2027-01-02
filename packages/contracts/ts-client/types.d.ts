@@ -64,6 +64,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recall-items/{recall_item_id}/rewrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 作れなかった問いをもう一度頼む
+         * @description demo-api のみ。作れなかった問いをもう一度頼む。
+         */
+        post: operations["rewriteRecallItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recall-items/{recall_item_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 消した問いを戻す
+         * @description demo-api のみ。消した問いを戻す。
+         */
+        post: operations["restoreRecallItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recall-items/{recall_item_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 問いの作成結果を見た印を付ける
+         * @description demo-api のみ。問いの作成結果を見た印を付ける。
+         */
+        put: operations["markRecallItemSeen"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1464,10 +1524,24 @@ export interface components {
             detail: string;
             current: components["schemas"]["RecallItem"];
         };
-        RecallItem: {
+        RecallItem: components["schemas"]["WritingRecallItem"] | components["schemas"]["UnwrittenRecallItem"] | components["schemas"]["ScheduledRecallItem"];
+        RecallQuestion: {
+            question: string;
+            answer: string;
+            hint?: string;
+        };
+        /** @enum {string} */
+        RecallFailureReason: "failed" | "nothing_to_ask";
+        RewriteRecallItemRequest: {
+            utc_offset_minutes: number;
+        };
+        WritingRecallItem: {
             /** Format: uuid */
             id: string;
-            /** @constant */
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
             status: "writing";
             focus: components["schemas"]["MessageFocus"];
             /** @description 本やスライドの題（教材が属する講義の題）。 */
@@ -1477,6 +1551,48 @@ export interface components {
              * @description どの日の一つとして残したか。
              */
             counted_on: string;
+        };
+        UnwrittenRecallItem: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "unwritten";
+            focus: components["schemas"]["MessageFocus"];
+            /** @description 本やスライドの題（教材が属する講義の題）。 */
+            title: string;
+            /**
+             * Format: date
+             * @description どの日の一つとして残したか。
+             */
+            counted_on: string;
+            seen: boolean;
+            reason: components["schemas"]["RecallFailureReason"];
+        };
+        ScheduledRecallItem: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "scheduled";
+            focus: components["schemas"]["MessageFocus"];
+            /** @description 本やスライドの題（教材が属する講義の題）。 */
+            title: string;
+            /**
+             * Format: date
+             * @description どの日の一つとして残したか。
+             */
+            counted_on: string;
+            seen: boolean;
+            question: components["schemas"]["RecallQuestion"];
+            /** Format: date */
+            due_on: string;
+            /** @description 入れ替えた先で問いができず元の問いに戻った理由。 */
+            new_question?: components["schemas"]["RecallFailureReason"];
         };
         RecallOverview: {
             /** @description 残した時刻が新しい順。 */
@@ -2232,6 +2348,155 @@ export interface operations {
             };
             /** @description 機能が無効、または記録がない */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rewriteRecallItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recall_item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewriteRecallItemRequest"];
+            };
+        };
+        responses: {
+            /** @description 操作後の記録 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallItem"];
+                };
+            };
+            /** @description 機能が無効、または記録がない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 一覧にない、作成中、またはすでに問いがある */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description リクエストが不正 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreRecallItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recall_item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 操作後の記録 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallItem"];
+                };
+            };
+            /** @description 機能が無効、または記録がない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 消した問いではない、または同じ日か同じ所にすでに残している */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description リクエストが不正 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markRecallItemSeen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recall_item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 見た印が付いた */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 機能が無効、または記録がない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 一覧にない、またはまだ作成中 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description リクエストが不正 */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

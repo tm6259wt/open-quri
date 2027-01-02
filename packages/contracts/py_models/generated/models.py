@@ -724,7 +724,10 @@ class KeepRecallItemRequest(RootModel[KeepExplanationRequest | KeepPassageReques
     ]
 
 
-class RecallItem(BaseModel):
+class WritingRecallItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     id: UUID
     status: Literal["writing"]
     focus: MessageFocus
@@ -734,8 +737,27 @@ class RecallItem(BaseModel):
     counted_on: Annotated[date, Field(description="どの日の一つとして残したか。")]
 
 
-class RecallOverview(BaseModel):
-    items: Annotated[list[RecallItem], Field(description="残した時刻が新しい順。")]
+class RecallFailureReason(StrEnum):
+    failed = "failed"
+    nothing_to_ask = "nothing_to_ask"
+
+
+class RecallQuestion(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    question: Annotated[str, Field(max_length=500, min_length=1, pattern="\\S")]
+    answer: Annotated[str, Field(max_length=2000, min_length=1, pattern="\\S")]
+    hint: Annotated[str | None, Field(max_length=500, min_length=1, pattern="\\S")] = (
+        None
+    )
+
+
+class RewriteRecallItemRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    utc_offset_minutes: Annotated[int, Field(ge=-840, le=840)]
 
 
 class CourseDetail(BaseModel):
@@ -1142,9 +1164,39 @@ class MyInstructorQuestionsResponse(BaseModel):
     ]
 
 
-class RecallDayTaken(BaseModel):
-    detail: str
-    current: RecallItem
+class ScheduledRecallItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: UUID
+    status: Literal["scheduled"]
+    focus: MessageFocus
+    title: Annotated[
+        str, Field(description="本やスライドの題（教材が属する講義の題）。")
+    ]
+    counted_on: Annotated[date, Field(description="どの日の一つとして残したか。")]
+    seen: bool
+    question: RecallQuestion
+    due_on: date
+    new_question: Annotated[
+        RecallFailureReason | None,
+        Field(description="入れ替えた先で問いができず元の問いに戻った理由。"),
+    ] = None
+
+
+class UnwrittenRecallItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: UUID
+    status: Literal["unwritten"]
+    focus: MessageFocus
+    title: Annotated[
+        str, Field(description="本やスライドの題（教材が属する講義の題）。")
+    ]
+    counted_on: Annotated[date, Field(description="どの日の一つとして残したか。")]
+    seen: bool
+    reason: RecallFailureReason
 
 
 class LectureDetail(BaseModel):
@@ -1420,6 +1472,19 @@ class ChatMessage(BaseModel):
     ]
 
 
+class RecallItem(
+    RootModel[WritingRecallItem | UnwrittenRecallItem | ScheduledRecallItem]
+):
+    root: Annotated[
+        WritingRecallItem | UnwrittenRecallItem | ScheduledRecallItem,
+        Field(discriminator="status"),
+    ]
+
+
+class RecallOverview(BaseModel):
+    items: Annotated[list[RecallItem], Field(description="残した時刻が新しい順。")]
+
+
 class ThreadDetail(BaseModel):
     id: Annotated[
         UUID,
@@ -1455,3 +1520,8 @@ class ThreadDetail(BaseModel):
             description="スレッドに紐づく講師への質問一覧。AI対話本文には混ぜず、ステータス行と詳細パネルの表示に使う。",
         ),
     ]
+
+
+class RecallDayTaken(BaseModel):
+    detail: str
+    current: RecallItem

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
@@ -46,6 +47,7 @@ from quri_chat_core.domain.value_objects.sequence_id import SequenceId
 from quri_chat_core.domain.value_objects.thread_id import ThreadId
 from quri_chat_core.domain.value_objects.user_id import UserId
 
+from src.application.answering import Answering
 from src.application.catalog import ScopeResolver
 
 logger = logging.getLogger(__name__)
@@ -141,6 +143,7 @@ class ChatUseCase:
         scope_resolver: ScopeResolver,
         trace_recorder: TraceRecorder | None = None,
         page_sorter: PageQuestionSorter | None = None,
+        answering: Answering | None = None,
     ):
         """
         Args:
@@ -151,6 +154,7 @@ class ChatUseCase:
         self._scope_resolver = scope_resolver
         self._trace_recorder = trace_recorder
         self._page_sorter = page_sorter
+        self._answering = answering
 
     async def resolve_scope(self, scope: Scope | None) -> ResolvedScope | None:
         """スコープ slug を人間が読める名前に解決する"""
@@ -181,6 +185,13 @@ class ChatUseCase:
                 不在・別スレッドの場合。HTTP 404はpresentationの事前検証が返し、
                 ここは非HTTP呼び出し元への防御となる。
         """
+        with self._answering.hold() if self._answering else nullcontext():
+            async for event in self._answer(input_data, assistant_message_id):
+                yield event
+
+    async def _answer(
+        self, input_data: ChatInput, assistant_message_id: MessageId
+    ) -> AsyncIterator[ChatEvent]:
         thread = None
         history: tuple[Message, ...] = ()
         if input_data.thread_id is not None:

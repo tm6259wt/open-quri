@@ -1,7 +1,10 @@
 """Composition Root - アプリケーションエントリーポイント"""
 
+import asyncio
 import sqlite3
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -13,15 +16,19 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from quri_chat_core.application.chat_engine import ChatEngine
 from quri_chat_core.application.focus_question_writer import FocusQuestionWriter
+from quri_chat_core.application.recall_question_writer import RecallQuestionWriter
 from quri_chat_core.infrastructure.agent_factory import DEFAULT_USAGE_LIMITS
 from quri_chat_core.infrastructure.focus_question_writer import PydanticAIFocusQuestionWriter
 from quri_chat_core.infrastructure.page_question_sorter import PydanticAIPageQuestionSorter
+from quri_chat_core.infrastructure.recall_question_writer import PydanticAIRecallQuestionWriter
 from quri_chat_core.retriever import build_retrieval_tool_factory
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from src.application.answering import Answering
 from src.application.chat import ChatUseCase
 from src.application.focus_questions import FocusQuestions
 from src.application.recall import Recall
+from src.application.recall_writing import RecallWriting
 from src.config import AgentSettings, LlmProviderName
 from src.infrastructure.catalog_query_service import CatalogQueryService
 from src.infrastructure.chat_db import init_chat_db
@@ -86,6 +93,7 @@ def create_app(
     *,
     chat_engine: ChatEngine | None = None,
     focus_question_writer: FocusQuestionWriter | None = None,
+    recall_question_writer: RecallQuestionWriter | None = None,
     index_conn: sqlite3.Connection | None = None,
     llm_provider: LlmProvider | None = None,
 ) -> FastAPI:
@@ -94,6 +102,7 @@ def create_app(
     Args:
         settings: 設定。None の場合は AgentSettings() で環境変数・.env から読み込む。
         focus_question_writer: テスト用の問いの作り手。
+        recall_question_writer: テスト用の思い出す問いの作り手。
         chat_engine: テスト用フェイクエンジン。None の場合は PydanticAIChatEngine を生成。
         index_conn: テスト用索引コネクション。None の場合は settings.index_db_path から接続。
         llm_provider: テスト用 LlmProvider（HTTP を差し替えたもの）。None の場合は
@@ -170,16 +179,30 @@ def create_app(
         )
 
     # アプリケーション層の構築
+    recall_enabled = settings.recall_enabled and settings.passage_help_enabled
+    answering = Answering() if recall_enabled else None
     use_case = ChatUseCase(
         thread_repo,
         chat_engine,
         catalog_service,
         trace_recorder=trace_log,
+        answering=answering,
         page_sorter=PydanticAIPageQuestionSorter(model) if settings.passage_help_enabled else None,
     )
 
     # FastAPI アプリ生成
-    app = FastAPI(title="Quri Agent API", version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        task = asyncio.create_task(app.state.recall_writing.run())
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    app = FastAPI(
+        title="Quri Agent API", version="0.1.0", lifespan=lifespan if recall_enabled else None
+    )
 
     @app.exception_handler(RequestValidationError)
     async def request_validation_error_handler(
@@ -232,6 +255,7 @@ def create_app(
             PdfFocusReader(_index_conn, materials_path, long_side=2880),
             focus_question_writer,
             trace_log.complete_question if trace_log else None,
+            answering=answering,
         )
         if settings.passage_help_enabled
         else None
@@ -243,15 +267,29 @@ def create_app(
     app.state.index_conn = _index_conn
 
     # ルーターの登録
-    app.state.recall_enabled = settings.recall_enabled and app.state.focus_reader is not None
-    if app.state.recall_enabled:
+    app.state.recall_enabled = recall_enabled
+    if answering is not None:
         # 会話の保存と互いのトランザクションを確定しないよう、接続を分ける。
+        repo = SqliteRecallRepository(init_chat_db(Path(settings.chat_db_path)))
+        if recall_question_writer is None:
+            recall_question_writer = PydanticAIRecallQuestionWriter(
+                model, trace_sink=trace_log.receive_question if trace_log else None
+            )
+        app.state.recall_writing = RecallWriting(
+            repo,
+            thread_repo,
+            app.state.focus_reader,
+            recall_question_writer,
+            answering,
+            trace_log.complete_recall if trace_log else None,
+        )
         app.state.recall = Recall(
-            SqliteRecallRepository(init_chat_db(Path(settings.chat_db_path))),
+            repo,
             thread_repo,
             app.state.focus_reader,
             catalog_service,
             lambda: datetime.now(UTC),
+            app.state.recall_writing.notify,
         )
         app.include_router(recall_router)
     app.include_router(health_router)

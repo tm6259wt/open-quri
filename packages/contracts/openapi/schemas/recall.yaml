@@ -1,5 +1,49 @@
 RecallItem:
+  oneOf:
+    - $ref: '#/WritingRecallItem'
+    - $ref: '#/UnwrittenRecallItem'
+    - $ref: '#/ScheduledRecallItem'
+  discriminator:
+    propertyName: status
+    mapping:
+      writing: '#/WritingRecallItem'
+      unwritten: '#/UnwrittenRecallItem'
+      scheduled: '#/ScheduledRecallItem'
+RecallQuestion:
   type: object
+  additionalProperties: false
+  required: [question, answer]
+  properties:
+    question:
+      type: string
+      minLength: 1
+      maxLength: 500
+      pattern: '\S'
+    answer:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      pattern: '\S'
+    hint:
+      type: string
+      minLength: 1
+      maxLength: 500
+      pattern: '\S'
+RecallFailureReason:
+  type: string
+  enum: [failed, nothing_to_ask]
+RewriteRecallItemRequest:
+  type: object
+  additionalProperties: false
+  required: [utc_offset_minutes]
+  properties:
+    utc_offset_minutes:
+      type: integer
+      minimum: -840
+      maximum: 840
+WritingRecallItem:
+  type: object
+  additionalProperties: false
   required: [id, status, focus, title, counted_on]
   properties:
     id:
@@ -17,6 +61,60 @@ RecallItem:
       type: string
       format: date
       description: どの日の一つとして残したか。
+UnwrittenRecallItem:
+  type: object
+  additionalProperties: false
+  required: [id, status, focus, title, counted_on, reason, seen]
+  properties:
+    id:
+      type: string
+      format: uuid
+    status:
+      type: string
+      const: unwritten
+    focus:
+      $ref: 'chat.yaml#/MessageFocus'
+    title:
+      type: string
+      description: 本やスライドの題（教材が属する講義の題）。
+    counted_on:
+      type: string
+      format: date
+      description: どの日の一つとして残したか。
+    seen:
+      type: boolean
+    reason:
+      $ref: '#/RecallFailureReason'
+ScheduledRecallItem:
+  type: object
+  additionalProperties: false
+  required: [id, status, focus, title, counted_on, question, due_on, seen]
+  properties:
+    id:
+      type: string
+      format: uuid
+    status:
+      type: string
+      const: scheduled
+    focus:
+      $ref: 'chat.yaml#/MessageFocus'
+    title:
+      type: string
+      description: 本やスライドの題（教材が属する講義の題）。
+    counted_on:
+      type: string
+      format: date
+      description: どの日の一つとして残したか。
+    seen:
+      type: boolean
+    question:
+      $ref: '#/RecallQuestion'
+    due_on:
+      type: string
+      format: date
+    new_question:
+      description: 入れ替えた先で問いができず元の問いに戻った理由。
+      $ref: '#/RecallFailureReason'
 RecallOverview:
   type: object
   required: [items]
