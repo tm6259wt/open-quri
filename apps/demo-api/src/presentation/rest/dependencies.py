@@ -13,6 +13,7 @@ from src.application.catalog import CatalogService
 from src.application.chat import ChatUseCase
 from src.application.focus_questions import FocusQuestions
 from src.application.focus_reader import FocusReader
+from src.application.recall import Recall
 from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 
 # 単一ユーザーモード: 全リクエストで固定の UserId を使用
@@ -41,6 +42,12 @@ def _focus_questions(request: Request) -> FocusQuestions | None:
     return questions
 
 
+def _recall(request: Request) -> Recall:
+    recall: Recall = request.app.state.recall
+    return recall
+
+
+RecallDep = Annotated[Recall, Depends(_recall)]
 FocusQuestionsDep = Annotated[FocusQuestions | None, Depends(_focus_questions)]
 FocusReaderDep = Annotated[FocusReader | None, Depends(_focus_reader)]
 ThreadRepoDep = Annotated[SqliteThreadRepository, Depends(_thread_repo)]

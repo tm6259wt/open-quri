@@ -10,6 +10,9 @@ UserSettings:
   properties:
     display_locale:
       $ref: '#/DisplayLocale'
+    recall_enabled:
+      type: boolean
+      description: 思い出したい所を残せるときだけ true を返す。
 UpdateUserSettingsRequest:
   type: object
   required:

@@ -2,6 +2,7 @@
 
 import sqlite3
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,12 +21,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.application.chat import ChatUseCase
 from src.application.focus_questions import FocusQuestions
+from src.application.recall import Recall
 from src.config import AgentSettings, LlmProviderName
 from src.infrastructure.catalog_query_service import CatalogQueryService
 from src.infrastructure.chat_db import init_chat_db
 from src.infrastructure.index_db import connect_index, ensure_index_embedding_model
 from src.infrastructure.llm_provider import LlmProvider, create_llm_provider
 from src.infrastructure.pdf_focus_reader import PdfFocusReader
+from src.infrastructure.repositories.recall_repository import SqliteRecallRepository
 from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 from src.infrastructure.retrieval.sqlite_retriever import (
     SqliteKeywordRetriever,
@@ -36,6 +39,7 @@ from src.presentation.rest.courses import router as courses_router
 from src.presentation.rest.health import router as health_router
 from src.presentation.rest.messages import router as messages_router
 from src.presentation.rest.quiz import router as quiz_router
+from src.presentation.rest.recall import router as recall_router
 from src.presentation.rest.threads import router as threads_router
 from src.presentation.rest.users import router as users_router
 from src.presentation.streaming.chat import router as chat_router
@@ -239,6 +243,17 @@ def create_app(
     app.state.index_conn = _index_conn
 
     # ルーターの登録
+    app.state.recall_enabled = settings.recall_enabled and app.state.focus_reader is not None
+    if app.state.recall_enabled:
+        # 会話の保存と互いのトランザクションを確定しないよう、接続を分ける。
+        app.state.recall = Recall(
+            SqliteRecallRepository(init_chat_db(Path(settings.chat_db_path))),
+            thread_repo,
+            app.state.focus_reader,
+            catalog_service,
+            lambda: datetime.now(UTC),
+        )
+        app.include_router(recall_router)
     app.include_router(health_router)
     app.include_router(users_router)
     app.include_router(courses_router)

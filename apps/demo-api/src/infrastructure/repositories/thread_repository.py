@@ -429,7 +429,12 @@ class SqliteThreadRepository(ThreadRepository):
     async def get_explanation(self, message_id: MessageId) -> Explanation | Decision:
         return await self._run(self._get_explanation_sync, message_id)
 
-    def _get_explanation_sync(self, message_id: MessageId) -> Explanation | Decision:
+    async def get_explanation_focus(self, message_id: MessageId) -> MessageFocus:
+        """説明の後に問いを作ったかにかかわらず、元の質問の対象を返す。"""
+        _, focus = await self._run(self._explanation_source, message_id)
+        return focus
+
+    def _explanation_source(self, message_id: MessageId) -> tuple[sqlite3.Row, MessageFocus]:
         row = self._conn.execute(
             """
             SELECT t.external_id AS thread_id, a.content AS explanation, q.content AS question,
@@ -453,6 +458,10 @@ class SqliteThreadRepository(ThreadRepository):
             raise MessageNotFoundError(message_id)
         if (focus := _message_focus(row)) is None:
             raise NotFocusExplanationError
+        return row, focus
+
+    def _get_explanation_sync(self, message_id: MessageId) -> Explanation | Decision:
+        row, focus = self._explanation_source(message_id)
         if row["message_id"] is not None:
             return Decision(row["passage_question"])
         return Explanation(

@@ -4,6 +4,66 @@
  */
 
 export interface paths {
+    "/v1/users/me/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 思い出したい所を一覧で見る
+         * @description demo-api のみ。残した所を新しい順で返す。
+         */
+        get: operations["getRecallOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recall-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 思い出したい所を残す
+         * @description demo-api のみ。学ぶ人の朝 4 時を境に 1 日に 1 つ残せる。
+         */
+        post: operations["keepRecallItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recall-items/{recall_item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 残した所を消す
+         * @description demo-api のみ。すでに一覧から外れていれば何もしない。
+         */
+        delete: operations["removeRecallItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -59,7 +119,7 @@ export interface paths {
         };
         /**
          * 自分のユーザー設定を取得する
-         * @description 認証ユーザー本人のユーザー設定を返す。現状は `display_locale` (表示言語) のみを含む。
+         * @description 認証ユーザー本人のユーザー設定を返す。思い出したい所を残せるときは表示言語に加えて `recall_enabled` も含む。
          *     ユーザー設定は `PUT /v1/users/me` 時に必ず作成されるため、本エンドポイント到達時点で
          *     必ず存在する前提。
          */
@@ -1340,6 +1400,8 @@ export interface components {
         };
         UserSettings: {
             display_locale: components["schemas"]["DisplayLocale"];
+            /** @description 思い出したい所を残せるときだけ true を返す。 */
+            recall_enabled?: boolean;
         };
         UpdateUserSettingsRequest: {
             display_locale: components["schemas"]["DisplayLocale"];
@@ -1362,6 +1424,63 @@ export interface components {
              * @example 550e8400-e29b-41d4-a716-446655440000
              */
             external_id: string;
+        };
+        KeepExplanationRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "explanation";
+            /**
+             * Format: uuid
+             * @description 残したい所を説明した回答の ID。
+             */
+            message_id: string;
+            /** @description UTC に足すと学ぶ人の時刻になる分数。 */
+            utc_offset_minutes: number;
+            /**
+             * Format: uuid
+             * @description 入れ替えを決めたときに見ていた記録の ID。
+             */
+            replaces?: string;
+        };
+        KeepPassageRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "passage";
+            passage: components["schemas"]["MaterialPassage"];
+            /** @description UTC に足すと学ぶ人の時刻になる分数。 */
+            utc_offset_minutes: number;
+            /**
+             * Format: uuid
+             * @description 入れ替えを決めたときに見ていた記録の ID。
+             */
+            replaces?: string;
+        };
+        KeepRecallItemRequest: components["schemas"]["KeepExplanationRequest"] | components["schemas"]["KeepPassageRequest"];
+        RecallDayTaken: {
+            detail: string;
+            current: components["schemas"]["RecallItem"];
+        };
+        RecallItem: {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            status: "writing";
+            focus: components["schemas"]["MessageFocus"];
+            /** @description 本やスライドの題（教材が属する講義の題）。 */
+            title: string;
+            /**
+             * Format: date
+             * @description どの日の一つとして残したか。
+             */
+            counted_on: string;
+        };
+        RecallOverview: {
+            /** @description 残した時刻が新しい順。 */
+            items: components["schemas"]["RecallItem"][];
         };
         /**
          * @description 受講生の UI 表示言語。ISO 639-1 の 2 文字の言語コード（例: `ja` / `en` / `fr`）
@@ -2004,6 +2123,124 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getRecallOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 残した所の一覧 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallOverview"];
+                };
+            };
+            /** @description 機能が無効 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    keepRecallItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepRecallItemRequest"];
+            };
+        };
+        responses: {
+            /** @description すでに残してある所 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallItem"];
+                };
+            };
+            /** @description 新しく残した所 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallItem"];
+                };
+            };
+            /** @description 機能が無効、対象の説明がない、または教材のページが読めない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 今日の一つがすでにある */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallDayTaken"];
+                };
+            };
+            /** @description リクエストが不正 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeRecallItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recall_item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 一覧から外れた */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 機能が無効、または記録がない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     healthCheck: {
         parameters: {
             query?: never;
