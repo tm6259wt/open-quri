@@ -57,6 +57,7 @@ const preview: Preview = {
     // iOS 固有の挙動（dvh / safe-area / 仮想キーボード）は再現しないため、実機か iOS Simulator で確かめる。
     viewport: {
       options: {
+        smallPhone: { name: '小さいスマホ (320×568)', styles: { width: '320px', height: '568px' } },
         iphoneSE: { name: 'iPhone SE (375×667)', styles: { width: '375px', height: '667px' } },
         iphonePro: { name: 'iPhone Pro (390×844)', styles: { width: '390px', height: '844px' } },
         tablet: { name: 'タブレット (768×1024)', styles: { width: '768px', height: '1024px' } },

@@ -1,9 +1,9 @@
 import type { components } from '@quri/contracts/types'
 import type { MaterialFullViewerProps } from '@quri/material-viewer'
 import { Children, Fragment, isValidElement, type ReactNode, useRef, useState } from 'react'
-import { Download, ExternalLink, FolderOpen, ZoomIn, ZoomOut } from 'lucide-react'
+import { Download, ExternalLink, FolderOpen } from 'lucide-react'
 import { ErrorBoundary } from 'react-error-boundary'
-import { PageCount } from '@/components/material/page-count'
+import { PdfViewActions } from '@/components/material/pdf-view-actions'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { AnnotationViewer, NewNotePageRef } from '@/features/annotations'
@@ -214,33 +214,12 @@ export function MaterialViewer({
   // ページ表示（read-only）と zoom は総ページ数を通知する PDF のみ。zoom は 0.25〜4.0 の 0.25 刻み。
   const viewerActions =
     totalPages != null ? (
-      <>
-        <PageCount
-          currentPage={currentPage ?? 1}
-          totalPages={totalPages}
-          className="whitespace-nowrap"
-        />
-        <div className="mx-1 h-4 w-px bg-secondary-foreground/30" />
-        <button
-          onClick={() => setZoom((z) => Math.max(0.25, z - 0.25))}
-          disabled={zoom <= 0.25}
-          className="p-2 text-secondary-foreground transition-colors hover:text-foreground disabled:opacity-30 tap-target"
-          aria-label={t('material_zoom_out')}
-        >
-          <ZoomOut className="size-4" />
-        </button>
-        <span className="text-xs tabular-nums text-secondary-foreground">
-          {Math.round(zoom * 100)}%
-        </span>
-        <button
-          onClick={() => setZoom((z) => Math.min(4, z + 0.25))}
-          disabled={zoom >= 4}
-          className="p-2 text-secondary-foreground transition-colors hover:text-foreground disabled:opacity-30 tap-target"
-          aria-label={t('material_zoom_in')}
-        >
-          <ZoomIn className="size-4" />
-        </button>
-      </>
+      <PdfViewActions
+        currentPage={currentPage ?? 1}
+        totalPages={totalPages}
+        zoom={zoom}
+        onZoomChange={setZoom}
+      />
     ) : null
 
   const unavailable = (
