@@ -59,19 +59,25 @@ def describe_focus(focus: MessageFocus, *, earlier: bool = False) -> str:
 
 
 def focus_prompt(view: FocusView, message: str) -> Prompt:
+    material = material_prompt(view, view.material_title)
+    student = f"[Student]\n{message}"
+    if isinstance(material, str):
+        return f"{material}\n\n{student}"
+    return [*material, student]
+
+
+def material_prompt(view: FocusView, title: str) -> Prompt:
     pages = "\n".join(f"--- p.{page.page_number} ---\n{page.text}" for page in view.pages)
     context = (
-        f"[What the student is looking at]\nMaterial: {view.material_title}\n"
+        f"[What the student is looking at]\nMaterial: {title}\n"
         f"{describe_focus(focus_of(view))}\n\nTexts of the pages:\n{pages}"
     )
-    student = f"[Student]\n{message}"
     if isinstance(view, RegionView):
         return [
             context,
             BinaryContent(data=view.picture.data, media_type=view.picture.media_type),
             BinaryContent(data=view.enlargement.data, media_type=view.enlargement.media_type),
-            student,
         ]
     if picture := view.picture:
-        return [context, BinaryContent(data=picture.data, media_type=picture.media_type), student]
-    return f"{context}\n\n{student}"
+        return [context, BinaryContent(data=picture.data, media_type=picture.media_type)]
+    return context
