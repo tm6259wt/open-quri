@@ -140,10 +140,11 @@ class SqliteRecallRepository:
             writing = state.new_question
         self._conn.execute(
             """
-            UPDATE recall_items SET kept_on=?, asked=?, ended=?, writing=?, seen=?, back_to=?,
-              question=?, answer=?, hint=?, due_on=?, talked_until=? WHERE id=?
+            UPDATE recall_items SET explanation_id=?, kept_on=?, asked=?, ended=?, writing=?,
+              seen=?, back_to=?, question=?, answer=?, hint=?, due_on=?, talked_until=? WHERE id=?
             """,
             (
+                str(item.explanation_id.value) if item.explanation_id else None,
                 item.kept_on.isoformat(),
                 item.asked,
                 item.ended,

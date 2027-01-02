@@ -69,16 +69,17 @@ class Change:
     active: list[RecallItem]
     previous: RecallItem | None
 
-    def _available(self, item: RecallItem) -> bool:
-        return not any(
-            current.id != self.item.id
-            and (current.counted_on == item.counted_on or current.focus == item.focus)
+    def _occupying(self, item: RecallItem) -> list[RecallItem]:
+        return [
+            current
             for current in self.active
-        )
+            if current.id != self.item.id
+            and (current.counted_on == item.counted_on or current.focus == item.focus)
+        ]
 
     def _bring_back(self, reason: Reason | None) -> RecallItem | None:
         old = self.previous
-        if old and isinstance(old.state, Scheduled) and self._available(old):
+        if old and isinstance(old.state, Scheduled) and not self._occupying(old):
             return replace(
                 old, ended=None, state=replace(old.state, seen=False, new_question=reason)
             )
@@ -93,14 +94,18 @@ class Change:
         return (removed,)
 
     def restore(self) -> tuple[RecallItem, ...]:
-        """消す前のまま戻す。問いのなかった物は、戻しても見る物がない。"""
+        """消す前のまま戻す。問いを作れなかった所がその日か同じ所にあれば、代わりに外す。"""
+        others = self._occupying(self.item)
         if (
             self.item.ended != "removed"
             or not isinstance(self.item.state, Scheduled)
-            or not self._available(self.item)
+            or not all(isinstance(other.state, Unwritten) for other in others)
         ):
             raise RecallConflictError
-        return (replace(self.item, ended=None),)
+        return (
+            *(replace(other, ended="replaced") for other in others),
+            replace(self.item, ended=None),
+        )
 
     def see(self) -> tuple[RecallItem, ...]:
         state = self.item.state
@@ -140,7 +145,9 @@ def decide_keep(
 ) -> Add | RecallItem:
     for item in active:
         if item.focus == new.focus:
-            return item.rewrite(new.kept_on) if isinstance(item.state, Unwritten) else item
+            if isinstance(item.state, Unwritten):
+                return replace(item.rewrite(new.kept_on), explanation_id=new.explanation_id)
+            return item
     for item in active:
         if item.counted_on == new.counted_on:
             if isinstance(item.state, Unwritten):
@@ -218,7 +225,7 @@ class Recall:
             self._notify(changes[0])
 
     async def restore(self, item_id: UUID) -> RecallItem:
-        [item] = await self._repo.change(item_id, Change.restore)
+        *_, item = await self._repo.change(item_id, Change.restore)
         return item
 
     async def seen(self, item_id: UUID) -> None:

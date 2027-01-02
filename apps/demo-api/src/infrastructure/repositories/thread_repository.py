@@ -458,10 +458,12 @@ class SqliteThreadRepository(ThreadRepository):
                 (str(explanation_id.value),),
             ).fetchone()
         elif isinstance(focus, MaterialPassage):
+            # 最後の説明が閉じた枝にあっても、渡すのは開いている枝の話だけにする。
             anchor = self._conn.execute(
-                """SELECT s.id, s.thread_id FROM message_focus f
+                """SELECT t.current_leaf_sequence_id AS id, t.id AS thread_id FROM message_focus f
                    JOIN messages q ON q.id=f.message_id
                    JOIN sequences s ON s.id=q.sequence_id
+                   JOIN threads t ON t.id=s.thread_id
                    JOIN messages a ON a.sequence_id=s.id AND a.role='assistant'
                    WHERE f.material_id=? AND f.page_number=? AND f.text=?
                    ORDER BY a.sent_at DESC, a.id DESC LIMIT 1""",
